@@ -43,6 +43,11 @@ def main(argv=None):
     duplicate.add_argument("project", type=Path)
     duplicate.add_argument("id")
     duplicate.add_argument("--name")
+    duplicate_group = sub.add_parser("duplicate-group", help="Copy selected linked placements with one common offset and an explicit ID prefix")
+    duplicate_group.add_argument("project",type=Path)
+    duplicate_group.add_argument("ids",nargs="+")
+    duplicate_group.add_argument("--prefix",required=True)
+    duplicate_group.add_argument("--offset",type=float,nargs=3,required=True,metavar=("X","Y","Z"))
     move = sub.add_parser("translate", help="сместить несколько объектов одним вектором")
     move.add_argument("project", type=Path)
     move.add_argument("ids", nargs="+")
@@ -312,6 +317,10 @@ def main(argv=None):
                 if moved:
                     project.save()
                 result = {"objects": [item.as_data() for item in moved]}
+            elif command == "duplicate-group":
+                copies=project.duplicate_group(options.ids,options.prefix,options.offset)
+                project.save()
+                result={"objects":[item.as_data() for item in copies]}
             elif command == "rebind-model":
                 from rebind_review import rebind_with_review
                 result = rebind_with_review(project,options.ids,options.model,options.expected_model,

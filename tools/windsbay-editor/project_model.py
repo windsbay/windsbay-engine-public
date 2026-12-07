@@ -501,24 +501,11 @@ class Project:
                 data[field] = value
         return self.replace_object(before, parse_object(data))
 
-    def rebind_models(self, names, model, *, expected_model):
-        """Switch selected placements to another existing GM as one scene edit."""
+    def validate_model_payload(self, model):
+        """Check an existing GM and the actual texture files its header names."""
         from dds_validation import dds_file_info
         from resource_index import gm_info
-        from scene_bindings import descriptors
 
-        self.require_editable()
-        names=tuple(names)
-        if not names or len(set(names)) != len(names):
-            raise ProjectError("Choose distinct scene object IDs for model rebinding.")
-        if not BASENAME.fullmatch(model) or not BASENAME.fullmatch(expected_model):
-            raise ProjectError("Expected valid old and new GM model IDs.")
-        selected=[self.find(name) for name in names]
-        for item in selected:
-            if item.model!=expected_model:
-                raise ProjectError(f"Object {item.id} currently uses {item.model}, not {expected_model}.")
-        if model==expected_model:
-            return ()
         self.require_model(model)
         resources=self.root/"resource"
         require_plain(resources,directory=True)
@@ -535,6 +522,24 @@ class Project:
             require_plain(path)
             if path.suffix.casefold()==".dds":
                 dds_file_info(path)
+
+    def rebind_models(self, names, model, *, expected_model):
+        """Switch selected placements to another existing GM as one scene edit."""
+        from scene_bindings import descriptors
+
+        self.require_editable()
+        names=tuple(names)
+        if not names or len(set(names)) != len(names):
+            raise ProjectError("Choose distinct scene object IDs for model rebinding.")
+        if not BASENAME.fullmatch(model) or not BASENAME.fullmatch(expected_model):
+            raise ProjectError("Expected valid old and new GM model IDs.")
+        selected=[self.find(name) for name in names]
+        for item in selected:
+            if item.model!=expected_model:
+                raise ProjectError(f"Object {item.id} currently uses {item.model}, not {expected_model}.")
+        if model==expected_model:
+            return ()
+        self.validate_model_payload(model)
         # Match the inspector's compatibility rule without clearing any saved clip.
         changed={item.id:replace(item,model=model) for item in selected}
         for item in changed.values():
@@ -585,6 +590,39 @@ class Project:
         item = parse_object(dict(before.as_data(), id=new_name))
         self.append_object(item)
         return item
+
+    def duplicate_group(self, names, prefix, offset):
+        """Copy linked placements with a common world offset in one scene edit."""
+        self.require_editable()
+        names,offset=tuple(names),tuple(offset)
+        if not names or len(set(names))!=len(names):
+            raise ProjectError("Choose distinct scene object IDs for group duplication.")
+        if not BASENAME.fullmatch(prefix):
+            raise ProjectError("Choose a valid explicit prefix for copied object IDs.")
+        if len(offset)!=3 or any(type(v) not in (int,float) or not -2000<=v<=2000 for v in offset):
+            raise ProjectError("Group copy requires three finite XYZ offsets up to +/-2000.")
+        if len(self.objects)+len(names)>MAX_SCENE_OBJECTS:
+            raise ProjectError(f"Group copy would exceed the scene's {MAX_SCENE_OBJECTS} object limit.")
+        originals=[self.find(name) for name in names]
+        occupied={item.id.casefold() for item in self.objects}
+        copies=[]
+        for item in originals:
+            name=f"{prefix}-{item.id}"
+            if not BASENAME.fullmatch(name):
+                raise ProjectError(f"Copied object ID exceeds scene limits: {name}. Choose a shorter prefix.")
+            if name.casefold() in occupied:
+                raise ProjectError(f"Copied object ID already exists: {name}. Choose another prefix.")
+            occupied.add(name.casefold())
+            position=[a+b if b else a for a,b in zip((item.x,item.y,item.z),offset,strict=True)]
+            copies.append(parse_object(dict(item.as_data(),id=name,position=position)))
+        # Every linked GM is checked once; materials/clips and aggregate frame
+        # and event limits are verified across originals plus all proposed copies.
+        for model in dict.fromkeys(item.model for item in copies):
+            self.validate_model_payload(model)
+        combined=[*self.objects,*copies]
+        build_bindings(self.root,combined)
+        self.change(combined)
+        return tuple(copies)
 
     def change(self, objects):
         self.history.append(self.objects)
