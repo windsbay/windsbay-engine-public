@@ -205,6 +205,8 @@ python -B ./editor/editor.py rename-selection './my-quay' panels deck-panels
 python -B ./editor/editor.py remove-selection './my-quay' deck-panels
 ```
 
+To verify a group move before saving, run python -B ./editor/editor.py translate './my-quay' '@panels' --offset 0.74 0 -0.26 --grid 0.5 --dry-run. The report lists each exact target and its before/after position. To apply, use the same command with --expected-plan-sha256 HASH instead of --dry-run, using the reported planSHA256. A changed scene or different expanded target order is rejected; no runtime starts.
+
 describe-selection reports the current transform and resource bindings in saved member order. Missing IDs stay in the report (ready=false); nothing is written or launched.
 
 Переименование сохраняет ID и их порядок, но требует свободного нового имени. После него в командах используется только новое @имя. Набор с устаревшими ID можно переименовать или удалить; отсутствующие ID при этом не исправляются и не удаляются из сцены. Удаление последнего набора оставляет пустой авторский файл. Команды атомарно обновляют только windsbay.selections.json, не меняя сцены, ресурсов или сохранённых игровых данных.

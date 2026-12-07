@@ -70,6 +70,8 @@ def main(argv=None):
     move.add_argument("ids", nargs="+")
     move.add_argument("--offset", required=True, type=float, nargs=3, metavar=("X", "Y", "Z"))
     move.add_argument("--grid", default=0.0, type=float, help="привязать только смещение к сетке")
+    move.add_argument("--dry-run",action="store_true",help="Report the exact targets and resulting positions without saving")
+    move.add_argument("--expected-plan-sha256",help="Require the exact plan returned by an earlier translate --dry-run")
     rebind_model = sub.add_parser("rebind-model", help="Change the GM of selected objects while keeping their saved bindings and transforms")
     rebind_model.add_argument("project",type=Path)
     rebind_model.add_argument("model")
@@ -362,10 +364,16 @@ def main(argv=None):
                 result = configure_npc(project, options.clip, dict(offsetXZ=options.offset,
                     seconds=options.seconds, radius=options.radius, cue=options.cue))
             elif command == "translate":
-                moved = project.translate_objects(options.ids, options.offset, grid=options.grid)
-                if moved:
-                    project.save()
-                result = {"objects": [item.as_data() for item in moved]}
+                if options.dry_run or options.expected_plan_sha256 is not None:
+                    from translate_review import translate_with_review
+                    result=translate_with_review(project,options.ids,options.offset,grid=options.grid,
+                                                 dry_run=options.dry_run,
+                                                 expected_plan=options.expected_plan_sha256)
+                else:
+                    moved=project.translate_objects(options.ids,options.offset,grid=options.grid)
+                    if moved:
+                        project.save()
+                    result={"objects":[item.as_data() for item in moved]}
             elif command == "duplicate-group":
                 copies=project.duplicate_group(options.ids,options.prefix,options.offset)
                 project.save()
