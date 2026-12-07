@@ -451,6 +451,36 @@ class Project:
             self.change([updates.get(item.id,item) for item in self.objects])
         return tuple(updates.values())
 
+    def aim_objects(self, anchor, targets, *, away=False, yaw_offset=0.0):
+        """Set independent world-Y headings without repositioning selected objects."""
+        self.require_editable()
+        names=tuple(targets)
+        if not names or anchor in names or len(set(names))!=len(names):
+            raise ProjectError("Choose distinct scene object IDs outside the aim anchor.")
+        if type(away) is not bool or type(yaw_offset) not in (int,float) or not -180.0<=yaw_offset<=180.0:
+            raise ProjectError("Aim yaw offset must be finite and within +/-180 degrees.")
+        pivot=self.find(anchor)
+        items=[self.find(name) for name in names]
+        updates={}
+        for before in items:
+            dx,dz=pivot.x-before.x,pivot.z-before.z
+            if math.hypot(dx,dz)<=1e-9:
+                raise ProjectError(f"Object {before.id} shares the anchor's XZ position; its heading is undefined.")
+            # World forward is (sin(yaw),cos(yaw)); preserve the closest
+            # equivalent turn rather than adding/removing full revolutions.
+            facing=math.degrees(math.atan2(dx,dz))+(180.0 if away else 0.0)+yaw_offset
+            delta=math.remainder(facing-before.yaw,360.0)
+            if abs(delta)<=1e-10:
+                continue
+            yaw=before.yaw+delta
+            if not -3600.0<=yaw<=3600.0:
+                yaw=math.remainder(yaw,360.0)
+            updates[before.id]=parse_object(dict(before.as_data(),yawDegrees=yaw))
+        # A late ambiguous position must leave the entire selection unchanged.
+        if updates:
+            self.change([updates.get(item.id,item) for item in self.objects])
+        return tuple(updates.values())
+
     def scale_objects(self, anchor, targets, factor, *, positions_only=False):
         """Scale world offsets uniformly around an unchanged scene object."""
         self.require_editable()

@@ -73,6 +73,12 @@ def main(argv=None):
     mirror.add_argument("ids",nargs="+")
     mirror.add_argument("--axis",choices=("x","z"),required=True,help="World coordinate to reflect")
     mirror.add_argument("--positions-only",action="store_true",help="Keep existing object facing")
+    aim = sub.add_parser("aim-group", help="Point selected objects toward a fixed object, changing only yaw")
+    aim.add_argument("project",type=Path)
+    aim.add_argument("anchor")
+    aim.add_argument("ids",nargs="+")
+    aim.add_argument("--away",action="store_true",help="Point away from the anchor instead")
+    aim.add_argument("--yaw-offset",type=float,default=0.0,help="Degrees added to each object's heading")
     scale_group = sub.add_parser("scale-group", help="масштабировать объекты вокруг выбранной точки")
     scale_group.add_argument("project", type=Path)
     scale_group.add_argument("pivot")
@@ -344,6 +350,11 @@ def main(argv=None):
                 if mirrored:
                     project.save()
                 result={"objects":[item.as_data() for item in mirrored]}
+            elif command == "aim-group":
+                aimed=project.aim_objects(options.anchor,options.ids,away=options.away,yaw_offset=options.yaw_offset)
+                if aimed:
+                    project.save()
+                result={"objects":[item.as_data() for item in aimed]}
             elif command == "scale-group":
                 moved = project.scale_objects(options.pivot, options.ids, options.factor,
                                               positions_only=options.positions_only)
