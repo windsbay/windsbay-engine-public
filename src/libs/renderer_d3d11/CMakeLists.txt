@@ -1,0 +1,21 @@
+cmake_minimum_required(VERSION 3.19)
+if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
+    project(WindsBayD3D11 LANGUAGES CXX)
+endif()
+if(NOT WIN32)
+    return()
+endif()
+
+add_library(windsbay-d3d11 STATIC render_device.cpp)
+target_compile_features(windsbay-d3d11 PUBLIC cxx_std_20)
+target_include_directories(windsbay-d3d11 PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}
+    PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../diagnostics/include")
+target_compile_definitions(windsbay-d3d11 PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+target_link_libraries(windsbay-d3d11 PUBLIC d3d11 dxgi d3dcompiler)
+
+add_executable(windsbay-d3d11-viewer viewport_main.cpp)
+target_link_libraries(windsbay-d3d11-viewer PRIVATE windsbay-d3d11 user32)
+if(MSVC AND CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
+    target_compile_options(windsbay-d3d11 PRIVATE /W4 /EHsc)
+    target_compile_options(windsbay-d3d11-viewer PRIVATE /W4 /EHsc)
+endif()

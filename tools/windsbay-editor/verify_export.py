@@ -1,0 +1,144 @@
+"""Verify the editor's deterministic ZIP without extracting or running it."""
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import stat
+import zipfile
+
+from project_export import (_CORE_NAME, _GUARD_MARKER, _LAUNCHER_NAME, _OPTIONAL_PROJECT_FILES,
+                            _PROJECT_FILES, _RUNTIME_FILES, _check_name,
+                            _plain_path, _unique_json_fields, _validate_project)
+
+_METADATA = "export-manifest.json"
+_SUMS = "SHA256SUMS.txt"
+_PROJECT_MANIFEST = "project/windsbay.project.json"
+_REQUIRED = {"README.txt", "Start WindsBay Project.ps1",
+             *(f"Release/{name}" for name in _RUNTIME_FILES),
+             *(f"project/{name}" for name in _PROJECT_FILES)}
+_ROOT_FILES = _REQUIRED | {"LICENSE.txt", _CORE_NAME, *(f"project/{name}" for name in _OPTIONAL_PROJECT_FILES)}
+_ROOT_DIRS = {"Release", "project", "project/program", "project/resource", "notices"}
+_TREES = ("notices/", "project/program/", "project/resource/")
+_SHA = re.compile(r"[0-9a-f]{64}")
+_METADATA_LIMIT = 16 * 1024 * 1024
+
+
+def _digest(stream):
+    digest = hashlib.sha256()
+    for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+        digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _metadata(archive, infos, key):
+    info = infos.get(key)
+    if info is None or info.file_size > _METADATA_LIMIT:
+        raise ValueError(f"Missing or too large export metadata: {key}")
+    return archive.read(info)
+
+
+def _members(archive):
+    files, directories, seen = {}, set(), set()
+    for info in archive.infolist():
+        name = info.orig_filename
+        core = name.rstrip("/")
+        # Validate before reading members. The exporter uses stored regular files only.
+        if name != info.filename or not core or name not in {core, core + "/"}:
+            raise ValueError(f"Invalid export member: {name!r}")
+        for part in core.split("/"):
+            _check_name(part)
+        fold = core.casefold()
+        if fold in seen:
+            raise ValueError(f"Duplicate or case-colliding export member: {name}")
+        seen.add(fold)
+        expected = stat.S_IFDIR if info.is_dir() else stat.S_IFREG
+        mode = stat.S_IFMT(info.external_attr >> 16)
+        if mode not in (0, expected) or info.flag_bits & 1 or info.compress_type != zipfile.ZIP_STORED:
+            raise ValueError(f"Unsupported export member: {name}")
+        if info.is_dir():
+            if info.file_size or not (core in _ROOT_DIRS or core.startswith(_TREES)):
+                raise ValueError(f"Unexpected export directory: {name}")
+            directories.add(core)
+        else:
+            if not (core in _ROOT_FILES | {_METADATA, _SUMS} or core.startswith(_TREES)):
+                raise ValueError(f"Unexpected export file: {name}")
+            files[name] = info
+    for name in {*files, *directories}:
+        parent, slash, _ = name.rpartition("/")
+        if slash and parent not in directories:
+            raise ValueError(f"Missing export parent directory: {parent}")
+    if not _REQUIRED <= set(files):
+        raise ValueError("Missing export files: " + ", ".join(sorted(_REQUIRED - set(files))[:8]))
+    return files
+
+
+def _verify_payload(archive):
+    infos = _members(archive)
+    with archive.open(infos[_LAUNCHER_NAME]) as launcher:
+        guarded = _GUARD_MARKER in launcher.read(512).splitlines()
+    if guarded != (_CORE_NAME in infos):
+        raise ValueError("Guarded export must include exactly one core launcher")
+    blob = _metadata(archive, infos, _METADATA)
+    report = json.loads(blob.decode("utf-8"), object_pairs_hook=_unique_json_fields)
+    if (not isinstance(report, dict) or set(report) != {"schemaVersion", "files"} or
+            type(report["schemaVersion"]) is not int or report["schemaVersion"] != 1 or
+            not isinstance(report["files"], dict)):
+        raise ValueError("Invalid editor export manifest")
+    payload = report["files"]
+    if set(payload) != set(infos) - {_METADATA, _SUMS}:
+        raise ValueError("The ZIP file list differs from export-manifest.json")
+    lines = []
+    size = 0
+    for name, record in sorted(payload.items()):
+        if (not isinstance(record, dict) or set(record) != {"sha256", "size"} or
+                type(record["size"]) is not int or record["size"] < 0 or
+                not isinstance(record["sha256"], str) or not _SHA.fullmatch(record["sha256"])):
+            raise ValueError(f"Invalid payload record: {name}")
+        info = infos[name]
+        if info.file_size != record["size"]:
+            raise ValueError(f"Wrong export payload size: {name}")
+        with archive.open(info) as member:
+            if _digest(member) != record["sha256"]:
+                raise ValueError(f"Wrong export payload SHA-256: {name}")
+        lines.append(f"{record['sha256']}  {name}\n")
+        size += info.file_size
+    lines.append(f"{hashlib.sha256(blob).hexdigest()}  {_METADATA}\n")
+    if _metadata(archive, infos, _SUMS) != "".join(lines).encode("utf-8"):
+        raise ValueError("SHA256SUMS.txt differs from the verified manifest")
+    project = _metadata(archive, infos, _PROJECT_MANIFEST)
+    # Share the exporter checks for entry scripts and declared portable dependencies.
+    _validate_project(project, {name: Path(name) for name in payload})
+    return {"project": json.loads(project.decode("utf-8-sig"))["id"], "files": len(payload),
+            "payloadBytes": size}
+
+
+def _identity(info):
+    return info.st_ino, info.st_dev, info.st_size, info.st_mtime_ns, info.st_ctime_ns
+
+
+def verify_export(path, expected=None):
+    """Check integrity; without an independent SHA pin this does not authenticate origin."""
+    source = Path(path).absolute()
+    if expected is not None and not _SHA.fullmatch(expected.lower()):
+        raise ValueError("Expected SHA-256 must contain exactly 64 hexadecimal digits")
+    identity = _identity(_plain_path(source))
+    with source.open("rb") as file:
+        if _identity(os.fstat(file.fileno())) != identity:
+            raise ValueError("Export archive changed while opening")
+        if expected is not None:
+            digest = _digest(file)
+            if digest != expected.lower():
+                raise ValueError("Export archive does not match the expected SHA-256")
+            file.seek(0)
+        try:
+            with zipfile.ZipFile(file) as archive:
+                result = _verify_payload(archive)
+        except (zipfile.BadZipFile, UnicodeError) as error:
+            raise ValueError(f"Invalid editor ZIP: {error}") from error
+        if expected is None:
+            file.seek(0)
+            digest = _digest(file)
+        if _identity(os.fstat(file.fileno())) != identity or _identity(_plain_path(source)) != identity:
+            raise ValueError("Export archive changed during verification")
+    return {"ok": True, **result, "archiveSha256": digest, "matchesExternalPin": True if expected else None}

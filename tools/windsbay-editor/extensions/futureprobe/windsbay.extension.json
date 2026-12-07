@@ -1,0 +1,5 @@
+{
+  "extensionApiVersion": 2,
+  "id": "futureprobe",
+  "script": "future_probe.c"
+}

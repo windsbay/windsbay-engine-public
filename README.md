@@ -1,5 +1,7 @@
 # WindsBay Engine
 
-Public source repository for WindsBay Engine, based on [Storm Engine](https://github.com/storm-devs/storm-engine). This repository is separate from the game's resources and from the internal development repository.
+This repository publishes a development snapshot of the WindsBay Engine native runtime, the WindsBay editor, and the engine's asset-import utilities. It is not a game release. The native engine derives from [Storm Engine](https://github.com/storm-devs/storm-engine).
 
-This is a development source repository, not a game release. The initial source snapshot and its scope are being prepared. No proprietary SDKs, game assets, or binary releases are included.
+The native Windows renderer uses D3D11. The source snapshot is not a self-contained, tested build. It does not include third-party SDK payloads, binary materials, private telemetry configuration, game resources, or the separately developed Charlies Godot game. FMOD and other external dependencies must be obtained separately under their own terms. The legacy non-Windows D3DX compatibility implementation is excluded pending a provenance and licensing review. Historic upstream instructions may not describe the current WindsBay runtime.
+
+See [LICENSE.txt](LICENSE.txt) for the existing GNU GPL v3 text. Retained third-party source files carry their existing copyright and license notices.

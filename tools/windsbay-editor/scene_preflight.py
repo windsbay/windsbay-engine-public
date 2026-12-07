@@ -1,0 +1,99 @@
+"""Read-only preflight for scene-referenced resources, before packaging."""
+import struct
+
+from project_model import ProjectError, require_plain, validate_resource
+from resource_index import gm_info
+from scene_bindings import binding_path, build_bindings, descriptors
+
+
+def scene_preflight(project):
+    issues = []
+    checked_paths = {}
+    checked_models = {}
+
+    def plain(relative):
+        if relative not in checked_paths:
+            try:
+                parts = validate_resource(relative).split("/")
+                path = project.root
+                for part in parts[:-1]:
+                    path = path / part
+                    require_plain(path, directory=True)
+                require_plain(path / parts[-1])
+                checked_paths[relative] = ""
+            except FileNotFoundError:
+                checked_paths[relative] = "Файл отсутствует."
+            except (OSError, ValueError) as error:
+                checked_paths[relative] = str(error)
+        return checked_paths[relative]
+
+    def issue(owner, path, detail):
+        issues.append({"object": owner, "resource": path, "detail": detail})
+
+    def check_model(relative):
+        if relative not in checked_models:
+            error = plain(relative)
+            findings = []
+            if error:
+                findings.append((relative, error))
+            else:
+                try:
+                    textures, _ = gm_info(project.root / relative)
+                except (OSError, ValueError, struct.error) as error:
+                    findings.append((relative, str(error)))
+                else:
+                    for texture in dict.fromkeys(textures):
+                        if error := plain(texture):
+                            findings.append((texture, error))
+            checked_models[relative] = findings
+        return checked_models[relative]
+
+    for relative in sorted(project.required):
+        if project.editable and relative.startswith("resource/models/") and relative.casefold().endswith(".gm"):
+            for path, error in check_model(relative):
+                issue(None, path, f"{relative}: {error}" if path != relative else error)
+        elif error := plain(relative):
+            issue(None, relative, error)
+
+    # Read only assets referenced by the live scene, including baked clip frames.
+    # An unused, incomplete authoring template does not invalidate this scene.
+    if project.editable:
+        for obj in project.objects:
+            models = [obj.model]
+            bound = [binding_path(kind, value) for kind, value in
+                     (("material", obj.material), ("clip", obj.clip)) if value]
+            invalid = False
+            for relative in bound:
+                if error := plain(relative):
+                    issue(obj.id, relative, error)
+                    invalid = True
+            if bound and not invalid:
+                try:
+                    _, frames, *_ = descriptors(project.root, obj)
+                except (OSError, ValueError, KeyError, TypeError) as error:
+                    issue(obj.id, ", ".join(bound), str(error))
+                else:
+                    models.extend(frames)
+            for relative, error in dict.fromkeys(
+                pair for model in dict.fromkeys(models) for pair in check_model(f"resource/models/{model}.gm")
+            ):
+                issue(obj.id, relative, error)
+        if not issues:
+            try:
+                build_bindings(project.root, project.objects)
+            except (OSError, ValueError, KeyError, TypeError) as error:
+                issue(None, "Привязки сцены", str(error))
+    return {"ok": not issues, "editable_scene": project.editable, "objects": len(project.objects),
+            "issues": issues, "exitCode": int(bool(issues))}
+
+
+def require_preflight(report):
+    if report["ok"]:
+        return
+    lines = []
+    for item in report["issues"][:12]:
+        owner = item["object"] or "Проект"
+        lines.append(f"{owner} → {item['resource']}: {item['detail']}")
+    if len(report["issues"]) > len(lines):
+        lines.append(f"Остальные проблемы: {len(report['issues']) - len(lines)}. Полный список: check-scene.")
+    raise ProjectError("Исправьте ресурсы перед экспортом:\n" + "\n".join(lines))

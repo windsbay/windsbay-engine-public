@@ -1,0 +1,209 @@
+"""Validate project-local material presets and baked animation clips."""
+
+import math
+from pathlib import Path
+import re
+
+
+_TECHNIQUE = re.compile(r"[A-Za-z][A-Za-z0-9_]{0,47}")
+_RUNTIME = Path(__file__).with_name("scene_bindings.c")
+_MAX_FRAMES = 128
+
+
+def binding_path(kind, name):
+    directory = "materials" if kind == "material" else "animations"
+    return f"resource/{directory}/{name}.{kind}.json"
+
+
+def clip_rig(data):
+    from project_model import ProjectError, validate_resource
+
+    if "rig" not in data and "animation" not in data:
+        return None
+    rig = validate_resource(data.get("rig"))
+    animation = data.get("animation")
+    if (not rig.startswith("resource/animations/") or not rig.lower().endswith(".glb") or
+            type(animation) is not int or animation < 0):
+        raise ProjectError("Для скелетного клипа нужны GLB в resource/animations и индекс анимации.")
+    return rig, animation
+
+
+_EVENT_ID = re.compile(r"[a-z][a-z0-9_-]{0,47}")
+_MAX_EVENTS_PER_CLIP = 64
+_MAX_SCENE_EVENTS = 256
+
+
+def clip_events(data, frame_count):
+    from project_model import ProjectError
+
+    events = data.get("events", [])
+    if not isinstance(events, list) or len(events) > _MAX_EVENTS_PER_CLIP:
+        raise ProjectError("В клипе допустимо до 64 событий.")
+    result = []
+    for row in events:
+        if not isinstance(row, dict) or set(row) != {"frame", "id"}:
+            raise ProjectError("Событие клипа требует поля frame и id.")
+        frame, name = row["frame"], row["id"]
+        if (type(frame) is not int or not 0 <= frame < frame_count or
+                not isinstance(name, str) or not _EVENT_ID.fullmatch(name)):
+            raise ProjectError("Событие клипа вне кадров или с недопустимым id.")
+        result.append((frame,name))
+    if len(set(result)) != len(result):
+        raise ProjectError("Повтор события на том же кадре.")
+    # Stable order for multiple distinct cues on the same frame.
+    return tuple(sorted(result, key=lambda row: row[0]))
+
+
+def clip_npc(descriptor):
+    from project_model import ProjectError
+
+    if "npc" not in descriptor:
+        return None
+    data = descriptor["npc"]
+    if not isinstance(data, dict) or set(data) != {"offsetXZ", "seconds", "radius", "cue"}:
+        raise ProjectError("NPC требует offsetXZ, seconds, radius и cue")
+    offset, pace, radius, cue = (data[key] for key in ("offsetXZ", "seconds", "radius", "cue"))
+    def bounded(value, lower, upper):
+        return type(value) in (float, int) and lower <= value <= upper
+    if (not isinstance(offset, list) or len(offset) != 2 or not all(bounded(x, -16, 16) for x in offset) or
+            math.hypot(*offset) < .05 or not bounded(pace, .5, 60) or not bounded(radius, .2, 5) or
+            not isinstance(cue, str) or not _EVENT_ID.fullmatch(cue)):
+        raise ProjectError("Некорректный диапазон или событие NPC")
+    return tuple(offset), pace, radius, cue
+
+
+def configure_npc(project, clip_id, config):
+    """Update an existing frame clip; never rewrite the scene or its source GM."""
+    from project_model import BASENAME, ProjectError, json_bytes, locked_project, read_json, replace_bytes
+    from resource_index import descriptor
+
+    project.require_editable()
+    if not isinstance(clip_id, str) or not BASENAME.fullmatch(clip_id):
+        raise ProjectError("Некорректный id клипа NPC")
+    relative = binding_path("clip", clip_id)
+    if relative not in project.resources:
+        raise ProjectError("Сначала добавь клип в каталог проекта")
+    path = project.root / relative
+    with locked_project(project.root):
+        descriptor(path, "clip")
+        data, _ = read_json(path)
+        # Reuse the same validator as catalog and the runtime exporter.
+        updated = {**data, "npc": config}
+        clip_npc(updated)
+        replace_bytes(path, json_bytes(updated))
+    return {"clip": clip_id, "npc": config}
+
+
+def descriptors(root, item):
+    from project_model import BASENAME, ProjectError, check_version, exact_fields, read_json
+    from project_model import require_plain, validate_resource
+    from material_profiles import material_diffuse, resolution
+
+    required = set()
+    diffuse = None
+    technique = "WindsBayQuay"
+    frames, fps, events, npc = (), 0, (), None
+    if item.material:
+        relative = binding_path("material", item.material)
+        material, _ = read_json(root / relative)
+        diffuse = material_diffuse(material)
+        exact_fields({k:v for k,v in material.items() if k != "diffuse"},
+                     {"schemaVersion", "id", "technique", "resource"}, relative)
+        if diffuse:
+            resolution(root, diffuse)
+            required.update(diffuse.values())
+        technique = material["technique"]
+        if material["id"] != item.material or not isinstance(technique, str) or not _TECHNIQUE.fullmatch(technique):
+            raise ProjectError(f"Недопустимый материал: {relative}")
+        source = validate_resource(material["resource"])
+        if not source.startswith("resource/techniques/") or not source.endswith(".fx"):
+            raise ProjectError(f"Материал должен ссылаться на .fx в resource/techniques: {relative}")
+        effect = root / source
+        require_plain(effect)
+        if not re.search(rf"(?mi)^\s*technique\s+{technique}\b", effect.read_text(encoding="utf-8-sig")):
+            raise ProjectError(f"В файле {source} отсутствует техника {technique}")
+        required.update((relative, source))
+    if item.clip:
+        relative = binding_path("clip", item.clip)
+        clip, _ = read_json(root / relative)
+        exact_fields({key: value for key, value in clip.items() if key not in {"rig", "animation", "events", "npc"}},
+                     {"schemaVersion", "id", "fps", "frames"}, relative)
+        check_version(clip, "schemaVersion")
+        frames, fps = clip["frames"], clip["fps"]
+        if (clip["id"] != item.clip or type(fps) is not int or not 1 <= fps <= 24 or
+                not isinstance(frames, list) or not 2 <= len(frames) <= 16):
+            raise ProjectError(f"Недопустимый клип: {relative}")
+        for model in frames:
+            if not isinstance(model, str) or not BASENAME.fullmatch(model):
+                raise ProjectError(f"Недопустимое имя GM-кадра в {relative}")
+            path = f"resource/models/{model}.gm"
+            require_plain(root / path)
+            required.add(path)
+        if rig := clip_rig(clip):
+            if diffuse:
+                raise ProjectError("DDS-пресет назначается на GM или клип с кадрами GM без GLB-привязки.")
+            require_plain(root / rig[0])
+            required.add(rig[0])
+        events = clip_events(clip, len(frames))
+        npc = clip_npc(clip)
+        required.add(relative)
+    return technique, frames, fps, events, npc, required
+
+
+def staged_descriptions(root):
+    # This resolver belongs to one isolated staging pass; do not retain it in
+    # a Project or reuse it after external assets can change.
+    by_pair = {}
+
+    def describe(item):
+        key = item.material, item.clip
+        if key not in by_pair:
+            by_pair[key] = descriptors(root, item)
+        return by_pair[key]
+
+    return describe
+
+
+def build_bindings(root, objects, aliases=None, *, describe=None):
+    from project_model import ProjectError
+
+    aliases = aliases or {}
+    calls = {}
+    required = set()
+    frame_count = 0
+    event_count = 0
+    for item in objects:
+        if not (item.material or item.clip):
+            continue
+        technique, frames, fps, events, npc, dependencies = (describe(item) if describe else descriptors(root, item))
+        frame_count += len(frames)
+        event_count += len(events)
+        if event_count > _MAX_SCENE_EVENTS:
+            raise ProjectError(f"Сцена поддерживает до {_MAX_SCENE_EVENTS} событий клипов")
+        if frame_count > _MAX_FRAMES:
+            raise ProjectError(f"Сцена поддерживает до {_MAX_FRAMES} дополнительных кадров клипов")
+        required.update(dependencies)
+        operations = []
+        if item.material:
+            operations.append(f'    WBEditorUseMaterial("{item.id}", "{item.material}", "{technique}");')
+        if frames:
+            x, y, z, yaw, scale = (f"{value:.8f}" for value in (item.x, item.y, item.z, math.radians(item.yaw), item.scale))
+            operations.append(f'    WBEditorBeginClip("{item.id}", "{item.clip}", {fps});')
+            for frame in frames:
+                frame = aliases.get((item.material, frame), frame)
+                operations.append(
+                    f'    if (WBEditorAddClipFrame("{frame}", "{technique}", {x}, {y}, {z}, {yaw}, {scale}) == 0) return 0;')
+            if npc:
+                (dx, dz), seconds, radius, cue = npc
+                heading = math.atan2(dx, dz)
+                operations.append(
+                    f'    if (WBEditorBindNPC({x}, {y}, {z}, {scale}, {dx:.8f}, {dz:.8f}, '
+                    f'{heading:.8f}, {seconds:.8f}, {radius:.8f}, "{cue}") == 0) return 0;')
+            for frame, name in events:
+                operations.append(f'    if (WBEditorAddClipEvent({frame}, "{name}") == 0) return 0;')
+        calls[item.id] = operations
+    return calls, required, frame_count > 0
+
+
+def materialize_runtime(program):
+    (program / _RUNTIME.name).write_bytes(_RUNTIME.read_bytes())

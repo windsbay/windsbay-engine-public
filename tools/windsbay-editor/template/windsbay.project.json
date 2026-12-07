@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "scriptApiVersion": 1,
+  "id": "editor-quay",
+  "entry": "editor_scene.c",
+  "diagnosticEntry": "editor_check.c",
+  "requiredResources": [
+    "resource/ini/fonts.ini",
+    "resource/models/wb_port.gm",
+    "resource/models/wb_quest_chest.gm",
+    "resource/models/wb_quest_repair_kit.gm",
+    "resource/models/wb_quest_station.gm",
+    "resource/models/wb_quest_workbench.gm",
+    "resource/techniques/windsbay_quay.fx"
+  ]
+}

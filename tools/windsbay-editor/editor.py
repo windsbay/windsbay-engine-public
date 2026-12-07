@@ -1,0 +1,358 @@
+"""WindsBay Editor desktop application and CLI."""
+
+import argparse
+import json
+from pathlib import Path
+import subprocess
+import sys
+
+from project_model import Project, ProjectError, new_project
+from services import TEMPLATE, defaults, export, launch, launch_saved_preview, require_native_frame, runtime_readiness
+from scene_preflight import scene_preflight
+from scene_bindings import configure_npc
+from scene_groups import make_group, place_group
+from material_profiles import set_texture_quality
+from reimport_resource import reimport
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description="WindsBay Editor 1.4.0")
+    release, launcher = defaults()
+    parser.add_argument("--release", type=Path, default=release)
+    parser.add_argument("--launcher", type=Path, default=launcher)
+    sub = parser.add_subparsers(dest="command")
+    gui = sub.add_parser("gui", help="открыть редактор")
+    gui.add_argument("project", type=Path, nargs="?")
+    inspect = sub.add_parser("inspect", help="показать свойства проекта")
+    inspect.add_argument("project", type=Path)
+    create = sub.add_parser("new", help="создать проект из шаблона")
+    create.add_argument("directory", type=Path)
+    create.add_argument("--id", required=True)
+    create.add_argument("--empty", action="store_true", help="без встроенной гавани и объектов")
+    create.add_argument("--water", action="store_true", help="процедурная вода для пустой сцены")
+    for action in ("add", "transform"):
+        edit = sub.add_parser(action, help="разместить объект" if action == "add" else "изменить трансформацию")
+        edit.add_argument("project", type=Path)
+        edit.add_argument("id")
+        if action == "add":
+            edit.add_argument("model")
+        edit.add_argument("--position", nargs=3, type=float, required=True, metavar=("X", "Y", "Z"))
+        edit.add_argument("--yaw", type=float, default=0.0, help="поворот в градусах")
+        edit.add_argument("--scale", type=float, default=None)
+    duplicate = sub.add_parser("duplicate", help="дублировать объект")
+    duplicate.add_argument("project", type=Path)
+    duplicate.add_argument("id")
+    duplicate.add_argument("--name")
+    move = sub.add_parser("translate", help="сместить несколько объектов одним вектором")
+    move.add_argument("project", type=Path)
+    move.add_argument("ids", nargs="+")
+    move.add_argument("--offset", required=True, type=float, nargs=3, metavar=("X", "Y", "Z"))
+    move.add_argument("--grid", default=0.0, type=float, help="привязать только смещение к сетке")
+    rebind_model = sub.add_parser("rebind-model", help="Change the GM of selected objects while keeping their saved bindings and transforms")
+    rebind_model.add_argument("project",type=Path)
+    rebind_model.add_argument("model")
+    rebind_model.add_argument("ids",nargs="+")
+    rebind_model.add_argument("--expected-model",required=True)
+    rotate = sub.add_parser("rotate-group", help="повернуть объекты вокруг выбранной точки")
+    rotate.add_argument("project", type=Path)
+    rotate.add_argument("pivot")
+    rotate.add_argument("ids", nargs="+")
+    rotate.add_argument("--degrees", required=True, type=float)
+    rotate.add_argument("--angle", default=0.0, type=float, help="привязать угол к указанному шагу")
+    scale_group = sub.add_parser("scale-group", help="масштабировать объекты вокруг выбранной точки")
+    scale_group.add_argument("project", type=Path)
+    scale_group.add_argument("pivot")
+    scale_group.add_argument("ids", nargs="+")
+    scale_group.add_argument("--factor", required=True, type=float)
+    scale_group.add_argument("--positions-only", action="store_true", help="не изменять размеры моделей")
+    binding = sub.add_parser("bind", help="назначить материал и клип объекта")
+    binding.add_argument("project", type=Path)
+    binding.add_argument("id")
+    binding.add_argument("--material")
+    binding.add_argument("--clip")
+    replace = sub.add_parser("reimport", help="переимпортировать ресурс с сохранением ID")
+    replace.add_argument("project", type=Path)
+    replace.add_argument("resource", help="существующий относительный путь resource/...")
+    replace.add_argument("source", type=Path)
+    glb = sub.add_parser("import-glb", help="импортировать статическую GLB как модель проекта")
+    glb.add_argument("project", type=Path)
+    glb.add_argument("source", type=Path)
+    glb.add_argument("--asset-id", required=True)
+    glb.add_argument("--replace-existing", action="store_true",
+                     help="заменить существующую статическую модель, сохранив её ID")
+    clip = sub.add_parser("import-clip", help="запечь анимацию скелетной GLB и добавить клип в проект")
+    clip.add_argument("project", type=Path)
+    clip.add_argument("source", type=Path)
+    clip.add_argument("--asset-id", required=True)
+    clip.add_argument("--animation", type=int, required=True, help="индекс анимации, начиная с нуля")
+    clip.add_argument("--frames", type=int, default=8, help="число GM-поз от 2 до 16")
+    godot_prepare = sub.add_parser("godot-prepare", help="подготовить копию сцены для 3D-редактора Godot")
+    godot_prepare.add_argument("project", type=Path)
+    godot_prepare.add_argument("workspace", type=Path)
+    godot_prepare.add_argument("--previews", type=Path, required=True, help="каталог GLB с именами моделей GM")
+    godot_prepare.add_argument("--godot", type=Path, required=True)
+    godot_open = sub.add_parser("godot-open", help="открыть подготовленную сцену в 3D-редакторе Godot")
+    godot_open.add_argument("workspace", type=Path)
+    godot_open.add_argument("--godot", type=Path, required=True)
+    godot_apply = sub.add_parser("godot-apply", help="применить расстановку из Godot к новой копии проекта")
+    godot_apply.add_argument("project", type=Path)
+    godot_apply.add_argument("workspace", type=Path)
+    godot_apply.add_argument("directory", type=Path)
+    godot_apply.add_argument("--godot", type=Path, required=True)
+    godot_build = sub.add_parser("godot-build", help="собрать сцену Godot в новый ZIP WindsBay")
+    godot_build.add_argument("project", type=Path)
+    godot_build.add_argument("workspace", type=Path)
+    godot_build.add_argument("archive", type=Path)
+    godot_build.add_argument("--godot", type=Path, required=True)
+    godot_material = sub.add_parser("import-godot-material", help="получить материал WindsBay из GLB")
+    godot_material.add_argument("project", type=Path)
+    godot_material.add_argument("source", type=Path)
+    godot_material.add_argument("--asset-id", required=True)
+    godot_material.add_argument("--material-index", type=int, default=0)
+    godot_material.add_argument("--godot", type=Path, required=True)
+    fbx = sub.add_parser("import-fbx", help="импорт одной статической FBX-модели через Blender 4.5")
+    fbx.add_argument("project", type=Path)
+    fbx.add_argument("source", type=Path)
+    fbx.add_argument("--asset-id", required=True)
+    fbx.add_argument("--blender", type=Path, required=True)
+    fbx.add_argument("--expected-fbx-sha256")
+    fbx.add_argument("--diffuse-dds", help="Existing project resource/textures/<name>.dds: one opaque BC1 surface")
+    fbx_check = sub.add_parser("inspect-fbx", help="Validate a static FBX and report converted X/Y/Z dimensions without creating a project resource")
+    fbx_check.add_argument("source", type=Path)
+    fbx_check.add_argument("--asset-id", required=True)
+    fbx_check.add_argument("--blender", type=Path, required=True)
+    fbx_check.add_argument("--expected-size-meters", type=float, nargs=3, metavar=("X", "Y", "Z"))
+    fbx_check.add_argument("--tolerance-meters", type=float, default=0.01)
+    fbx_update = sub.add_parser("reimport-fbx", help="Replace a static FBX mesh without changing its resource ID")
+    fbx_update.add_argument("project", type=Path)
+    fbx_update.add_argument("source", type=Path)
+    fbx_update.add_argument("--asset-id", required=True)
+    fbx_update.add_argument("--blender", type=Path, required=True)
+    fbx_update.add_argument("--expected-mesh-sha256", required=True)
+    fbx_update.add_argument("--expected-fbx-sha256")
+    fbx_update.add_argument("--keep-diffuse-dds-sha256",
+                            help="Confirm the only DDS already referenced by the current textured FBX GM")
+    fbx_diffuse = sub.add_parser("replace-fbx-diffuse", help="Replace the single DDS of a static FBX GM without reimporting geometry")
+    fbx_diffuse.add_argument("project",type=Path)
+    fbx_diffuse.add_argument("--asset-id",required=True)
+    fbx_diffuse.add_argument("--diffuse-dds",required=True)
+    fbx_diffuse.add_argument("--expected-mesh-sha256",required=True)
+    fbx_diffuse.add_argument("--expected-previous-dds-sha256",required=True)
+    fbx_diffuse.add_argument("--expected-new-dds-sha256",required=True)
+    group = sub.add_parser("make-group", help="сохранить объекты как переиспользуемую группу")
+    group.add_argument("project", type=Path)
+    group.add_argument("group")
+    group.add_argument("members", nargs="+", help="первый id задаёт начало и ориентацию")
+    placement = sub.add_parser("place-group", help="разместить новую копию группы")
+    placement.add_argument("project", type=Path)
+    placement.add_argument("group")
+    placement.add_argument("prefix")
+    placement.add_argument("--position", type=float, nargs=3, required=True, metavar=("X", "Y", "Z"))
+    placement.add_argument("--yaw", type=float, default=0.0)
+    placement.add_argument("--scale", type=float, default=1.0)
+    quality = sub.add_parser("texture-quality", help="выбрать разрешение текстур в сборке и предпросмотре")
+    quality.add_argument("project", type=Path)
+    quality.add_argument("mode", choices=("low", "high"))
+    actor = sub.add_parser("configure-npc", help="настроить патруль и взаимодействие клипа")
+    actor.add_argument("project", type=Path)
+    actor.add_argument("clip")
+    actor.add_argument("--offset", type=float, nargs=2, required=True, metavar=("DX", "DZ"))
+    actor.add_argument("--seconds", type=float, required=True)
+    actor.add_argument("--radius", type=float, required=True)
+    actor.add_argument("--cue", required=True)
+    extension = sub.add_parser("install-extension")
+    extension.add_argument("project", type=Path)
+    extension.add_argument("source", type=Path)
+    preview = sub.add_parser("launch")
+    preview.add_argument("project", type=Path)
+    preview.add_argument("instance", type=Path)
+    preview.add_argument("--diagnostic", action="store_true")
+    preview.add_argument("--wait", action="store_true")
+    preview.add_argument("--adapter", choices=("hardware", "warp"), default="hardware",
+                         help="WARP предназначен только для --diagnostic (без окна)")
+    saved = sub.add_parser("preview", help="запустить сохранённую сцену с новым профилем")
+    saved.add_argument("project", type=Path)
+    saved.add_argument("directory", type=Path)
+    saved.add_argument("--diagnostic", action="store_true")
+    saved.add_argument("--wait", action="store_true")
+    saved.add_argument("--adapter", choices=("hardware", "warp"), default="hardware",
+                       help="WARP предназначен только для --diagnostic (без окна)")
+    bundle = sub.add_parser("build", aliases=["export"], help="собрать запускаемый ZIP")
+    bundle.add_argument("project", type=Path)
+    bundle.add_argument("archive", type=Path)
+    check = sub.add_parser("check-scene", help="Проверить ресурсы без экспорта")
+    check.add_argument("project", type=Path)
+    uses = sub.add_parser("uses-resource", help="показать объекты, использующие ресурс сцены")
+    uses.add_argument("project", type=Path)
+    uses.add_argument("resource", help="путь от resource/...")
+    bound = sub.add_parser("object-resources", help="проверить фактические ресурсы объекта")
+    bound.add_argument("project", type=Path)
+    bound.add_argument("id")
+    verify_bundle = sub.add_parser("verify-export", help="проверить ZIP экспорта без распаковки и запуска")
+    verify_bundle.add_argument("archive", type=Path)
+    verify_bundle.add_argument("--sha256", help="ожидаемый SHA-256 архива из независимого источника")
+    sub.add_parser("runtime-info", help="проверить комплект D3D11 без запуска")
+    options = parser.parse_args(argv)
+    try:
+        command = options.command or "gui"
+        if command == "gui":
+            from editor_ui import run
+            run(getattr(options, "project", None), options.release, options.launcher)
+            return 0
+        if command == "runtime-info":
+            result = runtime_readiness(options.release, options.launcher)
+            print(json.dumps(result, ensure_ascii=False, indent=2))
+            return 0 if result["ready"] else 1
+        if command == "verify-export":
+            from verify_export import verify_export
+            result = verify_export(options.archive, options.sha256)
+        elif command == "inspect-fbx":
+            from fbx_integration import inspect_fbx
+            result = inspect_fbx(options.source, options.asset_id, options.blender,
+                                 expected_size=options.expected_size_meters, tolerance=options.tolerance_meters)
+        elif command == "new":
+            result = new_project(TEMPLATE, options.directory, options.id, empty=options.empty, water=options.water).inspect()
+        elif command == "godot-open":
+            from godot_placements import open_scene
+
+            result = open_scene(options.workspace, options.godot)
+        else:
+            project = Project(options.project)
+            if command == "inspect":
+                result = project.inspect()
+            elif command == "check-scene":
+                result = scene_preflight(project)
+            elif command == "uses-resource":
+                from resource_index import ResourceIndex
+                from resource_usage import asset_usage
+                index = ResourceIndex(project.root)
+                index.refresh()
+                result = asset_usage(project, index, options.resource)
+            elif command == "object-resources":
+                from resource_index import ResourceIndex
+                from resource_usage import binding_location
+                index = ResourceIndex(project.root)
+                index.refresh()
+                result = {"object": options.id, "bindings": [
+                    binding_location(project, index, options.id, slot) for slot in ("model", "material", "clip")
+                ]}
+            elif command in {"add", "transform"}:
+                coordinates = (*options.position, options.yaw)
+                if command == "add":
+                    scale = options.scale if options.scale is not None else 1.0
+                    result = project.add(options.id, options.model, *coordinates, scale).as_data()
+                else:
+                    result = project.transform(options.id, *coordinates, options.scale).as_data()
+                project.save()
+            elif command == "duplicate":
+                result = project.duplicate(options.id, options.name).as_data()
+                project.save()
+            elif command == "bind":
+                result = project.bind(options.id, material=options.material, clip=options.clip).as_data()
+                project.object_script()
+                project.save()
+            elif command == "reimport":
+                changed = reimport(project, options.resource, options.source)
+                result = {"resource": changed.relative_to(project.root).as_posix()}
+            elif command == "import-glb":
+                from glb_integration import import_glb_model
+
+                result = import_glb_model(project, options.source, options.asset_id,
+                                          replace_existing=options.replace_existing)
+            elif command == "import-clip":
+                from clip_import import import_clip
+
+                result = import_clip(project, options.source, options.asset_id, options.animation, options.frames)
+            elif command in {"godot-prepare", "godot-apply", "godot-build"}:
+                from godot_placements import apply, build, prepare
+
+                if command == "godot-prepare":
+                    result = prepare(project, options.workspace, options.previews, options.godot,
+                                     options.release, options.launcher)
+                elif command == "godot-apply":
+                    result = apply(project, options.workspace, options.directory, options.godot)
+                else:
+                    result = build(project, options.workspace, options.archive, options.godot,
+                                   options.release, options.launcher)
+            elif command == "import-godot-material":
+                from godot_materials import import_glb_material
+
+                result = import_glb_material(project, options.source, options.asset_id, options.material_index,
+                                             options.godot)
+            elif command in {"import-fbx", "reimport-fbx"}:
+                from fbx_integration import import_fbx_model
+
+                result = import_fbx_model(project, options.source, options.asset_id, options.blender,
+                                          expected_mesh=getattr(options, "expected_mesh_sha256", None),
+                                          expected_fbx=options.expected_fbx_sha256,
+                                          diffuse_dds=getattr(options, "diffuse_dds", None),
+                                          keep_diffuse_sha256=getattr(options, "keep_diffuse_dds_sha256", None))
+            elif command == "replace-fbx-diffuse":
+                from fbx_integration import replace_fbx_diffuse
+
+                result = replace_fbx_diffuse(project,options.asset_id,options.diffuse_dds,
+                    expected_mesh=options.expected_mesh_sha256, expected_old_dds=options.expected_previous_dds_sha256,
+                    expected_new_dds=options.expected_new_dds_sha256)
+            elif command == "make-group":
+                result = make_group(project, options.group, options.members)
+            elif command == "place-group":
+                placed = place_group(project, options.group, options.prefix, options.position, options.yaw, options.scale)
+                project.save()
+                result = {"objects": [item.as_data() for item in placed]}
+            elif command == "texture-quality":
+                result = set_texture_quality(project, options.mode)
+            elif command == "configure-npc":
+                result = configure_npc(project, options.clip, dict(offsetXZ=options.offset,
+                    seconds=options.seconds, radius=options.radius, cue=options.cue))
+            elif command == "translate":
+                moved = project.translate_objects(options.ids, options.offset, grid=options.grid)
+                if moved:
+                    project.save()
+                result = {"objects": [item.as_data() for item in moved]}
+            elif command == "rebind-model":
+                rebound = project.rebind_models(options.ids,options.model,expected_model=options.expected_model)
+                if rebound:
+                    project.save()
+                result = {"objects":[item.as_data() for item in rebound]}
+            elif command == "rotate-group":
+                moved = project.rotate_objects(options.pivot, options.ids, options.degrees, angle=options.angle)
+                if moved:
+                    project.save()
+                result = {"objects": [item.as_data() for item in moved]}
+            elif command == "scale-group":
+                moved = project.scale_objects(options.pivot, options.ids, options.factor,
+                                              positions_only=options.positions_only)
+                if moved:
+                    project.save()
+                result = {"objects": [item.as_data() for item in moved]}
+            elif command == "install-extension":
+                project.install_extension(options.source)
+                result = project.extension
+            elif command in {"launch", "preview"}:
+                if command == "preview":
+                    process, result = launch_saved_preview(project, options.release, options.launcher,
+                                                           options.directory, options.diagnostic, adapter=options.adapter)
+                else:
+                    process, result = launch(project, options.release, options.launcher,
+                                             options.instance, options.diagnostic, adapter=options.adapter)
+                result["pid"] = process.pid
+                if options.wait or options.diagnostic:
+                    try:
+                        result["exitCode"] = process.wait(timeout=45 if options.diagnostic else None)
+                    except subprocess.TimeoutExpired:
+                        process.terminate()
+                        process.wait(timeout=5)
+                        raise ProjectError("Диагностический запуск не завершился")
+                if options.diagnostic and not result["exitCode"]:
+                    result["renderer"] = require_native_frame(result["ProfileDirectory"], options.adapter)
+            else:
+                result = export(project, options.release, options.launcher, options.archive)
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+        return int(result.get("exitCode", 0) != 0)
+    except (OSError, ValueError, subprocess.SubprocessError) as error:
+        print(f"WB_EDITOR_ERROR {error}", file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

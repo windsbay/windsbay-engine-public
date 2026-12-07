@@ -1,0 +1,5 @@
+{
+  "extensionApiVersion": 1,
+  "id": "harborready",
+  "script": "harbor_ready.c"
+}

@@ -1,0 +1,201 @@
+"""Use the existing project launcher and deterministic exporter."""
+
+import hashlib
+import json
+import os
+import re
+import struct
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+
+from project_model import Project, ProjectError, require_plain
+from project_export import export_project
+from scene_preflight import require_preflight, scene_preflight
+
+
+HERE = Path(__file__).resolve().parent
+TEMPLATE = HERE / "template"
+
+
+_NATIVE_MARKERS = (b"WB_D3D11_BACKEND", b"WB_D3D11_GAME", b"WB_D3D11_FRAME")
+_NATIVE_FRAME = re.compile(r"WB_D3D11_FRAME draws=([1-9]\d*)\s+[^\r\n]*\bdx9_loaded=0\b")
+_NATIVE_DRIVER = re.compile(r"WB_D3D11_GAME driver=(hardware|warp)\s+feature=(0x[0-9a-f]+)\b", re.I)
+_DX9_FRAME = re.compile(r"WB_D3D11_FRAME[^\r\n]*\bdx9_loaded=[1-9]\d*\b")
+_BACKEND_INI = re.compile(r"(?mi)^[ \t]*render_backend[ \t]*=[^\r\n]*(?:\r?\n|$)")
+
+
+def defaults():
+    # Packaged runtime or explicit CLI options only; never discover legacy backups.
+    return HERE.parent / "runtime", HERE.parent / "launcher" / "Start WindsBay Project.ps1"
+
+
+def require_native_runtime(executable):
+    """Check release compatibility before starting a process; not a signature check."""
+    executable = Path(executable)
+    if not executable.is_file():
+        raise ProjectError("Не найден Windows x64 runtime Direct3D 11 (engine.exe). Укажи --release.")
+    require_plain(executable)
+    with executable.open("rb") as file:
+        header = file.read(64)
+        offset = struct.unpack_from("<I", header, 60)[0] if len(header) == 64 else 0
+        if header.startswith(b"MZ") and 64 <= offset <= 64 * 1024:
+            file.seek(offset)
+            native_header = file.read(6) == b"PE\0\0\x64\x86"
+        else:
+            native_header = False
+        if native_header:
+            pending = set(_NATIVE_MARKERS)
+            overlap = max(map(len, pending)) - 1
+            tail = b""
+            file.seek(0)
+            for block in iter(lambda: file.read(1024 * 1024), b""):
+                data = tail + block
+                pending = {marker for marker in pending if marker not in data}
+                if not pending:
+                    return executable
+                tail = data[-overlap:]
+    raise ProjectError("Несовместимый runtime: нужен Windows x64 WindsBay с Direct3D 11. DX9 не запускается.")
+
+
+def runtime_readiness(release, launcher):
+    """Check inputs without starting an executable or claiming actual GPU support."""
+    release, launcher = Path(release).absolute(), Path(launcher).absolute()
+    issues = []
+    exe = release / "engine.exe"
+    if os.name != "nt":
+        issues.append("Для запуска runtime требуется Windows.")
+    try:
+        require_native_runtime(exe)
+    except (OSError, ProjectError) as error:
+        issues.append(str(error))
+    for file in ("fmod.dll", "mimalloc.dll", "mimalloc-redirect.dll"):
+        if not (release / file).is_file():
+            issues.append(f"В runtime отсутствует {file}.")
+    if not launcher.is_file():
+        issues.append("Не найден Start WindsBay Project.ps1 (--launcher).")
+    shell = shutil.which("pwsh")
+    if not shell:
+        issues.append("PowerShell 7.4+ не найден.")
+    return {"ready": not issues, "backend": "D3D11", "defaultDriver": "hardware",
+            "driverVerified": False, "executable": str(exe), "launcher": str(launcher),
+            "issues": issues}
+
+
+def configure_native_backend(config_path, adapter="hardware"):
+    # Only called on prepared copies, never the source scene or installed game.
+    original = config_path.read_text(encoding="utf-8-sig")
+    if adapter not in ("hardware", "warp"):
+        raise ValueError(f"Unknown D3D11 adapter: {adapter}")
+    backend = "d3d11_warp" if adapter == "warp" else "d3d11"
+    config_path.write_text(f"render_backend = {backend}\n" + _BACKEND_INI.sub("", original),
+                           encoding="utf-8")
+
+
+def require_native_frame(profile, expected_driver=None):
+    try:
+        log = (Path(profile) / "Logs/system.log").read_text(encoding="utf-8", errors="replace")
+    except FileNotFoundError as error:
+        raise ProjectError("Диагностика не записала журнал Direct3D 11.") from error
+    frames = _NATIVE_FRAME.findall(log)
+    if not frames or _DX9_FRAME.search(log):
+        raise ProjectError("Диагностика не подтвердила кадр Direct3D 11 без DX9.")
+    drivers = {(name.lower(), feature.lower()) for name, feature in _NATIVE_DRIVER.findall(log)}
+    if len(drivers) != 1:
+        raise ProjectError("Журнал Direct3D 11 не подтверждает однозначный режим аппаратного ускорения.")
+    (driver, feature), = drivers
+    if expected_driver is not None and driver != expected_driver:
+        raise ProjectError(f"Запрошен режим Direct3D 11 {expected_driver}, но запустился {driver}.")
+    return {"backend": "D3D11", "driver": driver, "featureLevel": feature,
+            "draws": int(frames[-1]), "dx9Loaded": False}
+
+
+def outside(project, output):
+    output = Path(output).absolute()
+    if output.resolve().is_relative_to(project.root):
+        raise ProjectError("Выбери каталог результата вне исходного проекта")
+    return output
+
+
+def launch(project, release, launcher, instance, diagnostic=False, *, adapter="hardware"):
+    if adapter not in ("hardware", "warp") or not diagnostic and adapter != "hardware":
+        raise ProjectError("WARP доступен только в явно запрошенной диагностике D3D11.")
+    if os.name != "nt":
+        raise ProjectError("Запуск Direct3D 11 доступен на Windows.")
+    instance = outside(project, instance)
+    launcher = Path(launcher).absolute()
+    release = Path(release).absolute()
+    origin = require_native_runtime(release / "engine.exe")
+    if not launcher.is_file():
+        raise ProjectError("Не найден Start WindsBay Project.ps1. Укажи --launcher.")
+    shell = shutil.which("pwsh")
+    if not shell:
+        raise ProjectError("PowerShell 7.4+ не найден")
+    require_plain(instance.parent, directory=True)
+    with tempfile.TemporaryDirectory(prefix="windsbay-preview-", dir=instance.parent) as temp:
+        stage = Path(temp) / "project"
+        project.materialize(stage)
+        command = [
+            shell, "-NoLogo", "-NoProfile", "-File", str(HERE / "prepare_launch.ps1"),
+            "-Launcher", str(launcher), "-Release", str(release),
+            "-Project", str(stage), "-Instance", str(instance),
+        ]
+        if diagnostic:
+            command.append("-Diagnostic")
+        prepared = subprocess.run(
+            command, capture_output=True, encoding="utf-8", errors="replace", timeout=45,
+            creationflags=subprocess.CREATE_NO_WINDOW,
+        )
+        if prepared.returncode:
+            detail = (prepared.stderr or prepared.stdout).strip()
+            raise ProjectError(f"Ошибка запуска проекта:\n{detail}")
+        details = json.loads(prepared.stdout)
+    scene = Path(details["SceneDirectory"])
+    executable = Path(details["Executable"])
+    # The launcher may copy the binary. Verify the actual target before starting.
+    if executable.resolve() != origin.resolve():
+        require_native_runtime(executable)
+    configure_native_backend(scene / "engine.ini", adapter)
+    temp_dir = str(scene / "temp")
+    environment = {**os.environ, "WINDSBAY_PROFILE_DIR": details["ProfileDirectory"],
+                   "TEMP": temp_dir, "TMP": temp_dir}
+    # Diagnostics run hidden, normal preview opens only on an explicit action.
+    environment.pop("WINDSBAY_DIAGNOSTIC_HIDDEN_WINDOW", None)
+    flags = 0
+    if diagnostic:
+        environment["WINDSBAY_DIAGNOSTIC_HIDDEN_WINDOW"] = "1"
+        flags = subprocess.CREATE_NO_WINDOW
+    process = subprocess.Popen([details["Executable"]], cwd=scene, env=environment,
+                               creationflags=flags)
+    return process, details
+
+
+def launch_saved_preview(project, release, launcher, parent, diagnostic=False, *, adapter="hardware"):
+    if not diagnostic and adapter != "hardware":
+        raise ProjectError("WARP доступен только в явно запрошенной диагностике D3D11.")
+    if project.dirty:
+        raise ProjectError("Сохрани сцену перед 3D-просмотром.")
+    saved = Project(project.root)
+    if saved.saved_data != project.saved_data:
+        raise ProjectError("Файл сцены изменился вне редактора. Открой проект заново.")
+    parent = outside(saved, parent)
+    require_plain(parent, directory=True)
+    run = Path(tempfile.mkdtemp(prefix=f"{saved.id}-preview-", dir=parent))
+    process, details = launch(saved, release, launcher, run / "runtime", diagnostic, adapter=adapter)
+    details["PreviewDirectory"] = str(run)
+    details["SavedSceneSHA256"] = (hashlib.sha256(saved.saved_data).hexdigest()
+                                   if saved.saved_data is not None else None)
+    return process, details
+
+
+def export(project, release, launcher, destination):
+    require_preflight(scene_preflight(project))
+    require_native_runtime(Path(release) / "engine.exe")
+    destination = outside(project, destination)
+    require_plain(destination.parent, directory=True)
+    with tempfile.TemporaryDirectory(prefix="windsbay-export-", dir=destination.parent) as temp:
+        stage = Path(temp) / "project"
+        project.materialize(stage)
+        configure_native_backend(stage / "engine.ini")
+        return export_project(stage, Path(release), Path(launcher), destination, guarded=True)

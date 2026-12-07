@@ -1,0 +1,148 @@
+"""WB-RM-1603: reusable scene groups; one undo step per placement."""
+import hashlib
+import math
+from pathlib import Path
+
+from project_model import (
+    PROJECT_ID, BASENAME, ProjectError, check_version, exact_fields, json_bytes,
+    locked_project, parse_object, read_json, replace_bytes, require_plain,
+)
+from scene_bindings import binding_path, build_bindings
+
+_GROUP_LIMIT=32
+
+
+def relative_path(name):
+    if not isinstance(name,str) or not PROJECT_ID.fullmatch(name) or len(name)>48:
+        raise ProjectError("Group ID must be short lower-case letters, digits and hyphens")
+    return f"resource/groups/{name}.group.json"
+
+
+def spin(x,z,yaw):
+    c,s=math.cos(math.radians(yaw)),math.sin(math.radians(yaw))
+    return c*x+s*z,-s*x+c*z
+
+
+def angle(yaw):
+    return (yaw+180)%360-180
+
+
+def read_group(path):
+    data,_=read_json(path)
+    check_version(data,"groupSchemaVersion")
+    exact_fields(data,{"groupSchemaVersion","id","objects"},str(path))
+    name=data["id"]
+    if relative_path(name).rsplit("/",1)[1]!=path.name:
+        raise ProjectError("Group ID must match its filename")
+    rows=data["objects"]
+    if not isinstance(rows,list) or not 1<=len(rows)<=_GROUP_LIMIT:
+        raise ProjectError("Group needs from 1 to 32 objects")
+    members=tuple(map(parse_object,rows))
+    if len({member.id.casefold() for member in members})!=len(members):
+        raise ProjectError("Group member IDs must be unique")
+    dependencies=[]
+    for member in members:
+        dependencies.append(f"resource/models/{member.model}.gm")
+        if member.clip:
+            dependencies.append(binding_path("clip",member.clip))
+        if member.material:
+            dependencies.append(binding_path("material",member.material))
+    return name,members,tuple(dict.fromkeys(dependencies))
+
+
+def make_group(project,name,ids):
+    project.require_editable()
+    relative=relative_path(name)
+    if not 1<=len(ids)<=_GROUP_LIMIT or len(set(ids))!=len(ids):
+        raise ProjectError("Select distinct group members")
+    members=tuple(project.find(id) for id in ids)
+    origin=members[0]
+    rows=[]
+    for item in members:
+        x,z=spin(item.x-origin.x,item.z-origin.z,-origin.yaw)
+        local=parse_object(dict(item.as_data(),position=[x,item.y-origin.y,z],
+                                yawDegrees=angle(item.yaw-origin.yaw)))
+        rows.append(local.as_data())
+    build_bindings(project.root,members)
+    content=json_bytes(dict(groupSchemaVersion=1,id=name,objects=rows))
+    with locked_project(project.root):
+        require_plain(project.root/"resource",directory=True)
+        group=project.root/relative
+        group.parent.mkdir(exist_ok=True)
+        require_plain(group.parent,directory=True)
+        # Publish only complete data; an existing template is never replaced.
+        replace_bytes(group, content, exclusive=True)
+    return dict(group=name,path=relative,anchor=origin.id,objects=rows)
+
+
+
+def preview_points(members, width, height):
+    '''Fit local X/Z positions with one scale, independent of geometry or scene.'''
+    if not members:
+        return ()
+    xs, zs = [item.x for item in members], [item.z for item in members]
+    cx, cz = (min(xs) + max(xs)) / 2, (min(zs) + max(zs)) / 2
+    scale = min(max(width - 28, 1) / max(max(xs) - min(xs), 1),
+                max(height - 28, 1) / max(max(zs) - min(zs), 1))
+    return tuple((width / 2 + (item.x - cx) * scale,
+                  height / 2 + (item.z - cz) * scale) for item in members)
+
+
+def group_name(prefix,name):
+    text=f"{prefix}-{name}"
+    if len(text)<=64:
+        return text
+    digest=hashlib.sha256(text.casefold().encode("ascii")).hexdigest()[:10]
+    return f"{text[:53]}-{digest}"
+
+
+def choose_prefix(project,members,base):
+    occupied={item.id.casefold() for item in project.objects}
+    for i in range(1,len(occupied)+2):
+        prefix=base if i==1 else f"{base}-{i}"
+        if not any(group_name(prefix,m.id).casefold() in occupied for m in members):
+            return prefix
+    raise ProjectError("No unused prefix for this group")
+
+
+def place_group(project,name,prefix,position,yaw=0,scale=1):
+    project.require_editable()
+    relative=relative_path(name)
+    if prefix is not None and (not isinstance(prefix,str) or not BASENAME.fullmatch(prefix) or len(prefix)>40):
+        raise ProjectError("Invalid group instance prefix")
+    group_path=project.root/relative
+    require_plain(project.root/"resource",directory=True)
+    require_plain(group_path.parent,directory=True)
+    _,members,_=read_group(group_path)
+    # UI callers reserve an unused prefix using the very same members being placed.
+    if prefix is None:
+        prefix=choose_prefix(project,members,name[:28])
+    root=parse_object(dict(id=prefix,model=members[0].model,position=list(position),
+                           yawDegrees=yaw,scale=scale))
+    created=[]
+    used={item.id.casefold() for item in project.objects}
+    if len(used)+len(members)>64:
+        raise ProjectError("This group would exceed the 64 object limit")
+    models=project.root/"resource/models"
+    require_plain(models,directory=True)
+    for item in members:
+        project.require_model(item.model)
+        # The project model index is a snapshot; recheck resources at commit.
+        try:
+            require_plain(models/f"{item.model}.gm")
+        except FileNotFoundError as error:
+            raise ProjectError(f"Модель {item.model}.gm отсутствует. Обновите список ресурсов.") from error
+        x,z=spin(item.x*root.scale,item.z*root.scale,root.yaw)
+        new=parse_object(dict(item.as_data(),id=group_name(root.id,item.id),
+            position=[root.x+x,root.y+item.y*root.scale,root.z+z],
+            yawDegrees=angle(root.yaw+item.yaw),scale=root.scale*item.scale))
+        if new.id.casefold() in used:
+            raise ProjectError(f"Object name already exists: {new.id}")
+        created.append(new)
+        used.add(new.id.casefold())
+    combined=[*project.objects,*created]
+    # Validate all inherited assets and scene-wide clip/event budgets before
+    # recording the single undo step; no partial placement is observable.
+    build_bindings(project.root,combined)
+    project.change(combined)
+    return tuple(created)
