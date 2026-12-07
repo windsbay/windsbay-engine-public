@@ -46,6 +46,9 @@ def main(argv=None):
     save_pick.add_argument("--replace",action="store_true",help="Replace an existing set explicitly")
     list_picks = sub.add_parser("list-selections", help="List named editor selections and missing object IDs")
     list_picks.add_argument("project",type=Path)
+    describe_pick = sub.add_parser("describe-selection", help="Inspect one saved selection and its live scene objects")
+    describe_pick.add_argument("project",type=Path)
+    describe_pick.add_argument("name")
     rename_pick = sub.add_parser("rename-selection", help="Rename an editor selection without changing its object IDs")
     rename_pick.add_argument("project",type=Path)
     rename_pick.add_argument("name")
@@ -337,6 +340,9 @@ def main(argv=None):
             elif command == "list-selections":
                 from scene_selection import list_selections
                 result=list_selections(project)
+            elif command == "describe-selection":
+                from scene_selection import describe_selection
+                result=describe_selection(project,options.name)
             elif command == "rename-selection":
                 from scene_selection import rename_selection
                 result=rename_selection(project,options.name,options.new_name)

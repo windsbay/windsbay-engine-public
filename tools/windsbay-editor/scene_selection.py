@@ -53,6 +53,29 @@ def list_selections(project):
     return {"selections":[_selection_info(project,name,ids) for name,ids in sorted(sets.items())]}
 
 
+def describe_selection(project,name):
+    """Report one set against the current scene without using it as a batch target."""
+    _check_name(name)
+    sets,_=_read(project)
+    if name not in sets:
+        raise ProjectError(f"Unknown editor selection @{name}.")
+    ids=sets[name]
+    objects={obj.id:obj for obj in project.objects}
+    missing=[]
+    members=[]
+    # Keep authored order and exact IDs: a renamed/missing placement must never
+    # appear to be matched by model name or case-insensitive similarity.
+    for ident in ids:
+        obj=objects.get(ident)
+        if obj is None:
+            missing.append(ident)
+            members.append({"id":ident,"status":"missing"})
+        else:
+            members.append({**obj.as_data(),"scale":obj.scale,"material":obj.material,
+                            "clip":obj.clip,"status":"present"})
+    return {"name":name,"ids":ids,"missing":missing,"ready":not missing,"members":members}
+
+
 def _write(project,sets,*,was_present):
     body={"selectionSchemaVersion":1,"selections":dict(sorted(sets.items()))}
     # Only the sidecar is replaced; resources, scene JSON, and runtime output

@@ -200,8 +200,11 @@ python -B ./editor/editor.py duplicate-group './my-quay' '@panels' signal --pref
 Переименование и удаление набора не меняют его объекты:
 
 ```powershell
+python -B ./editor/editor.py describe-selection './my-quay' panels
 python -B ./editor/editor.py rename-selection './my-quay' panels deck-panels
 python -B ./editor/editor.py remove-selection './my-quay' deck-panels
 ```
+
+describe-selection reports the current transform and resource bindings in saved member order. Missing IDs stay in the report (ready=false); nothing is written or launched.
 
 Переименование сохраняет ID и их порядок, но требует свободного нового имени. После него в командах используется только новое @имя. Набор с устаревшими ID можно переименовать или удалить; отсутствующие ID при этом не исправляются и не удаляются из сцены. Удаление последнего набора оставляет пустой авторский файл. Команды атомарно обновляют только windsbay.selections.json, не меняя сцены, ресурсов или сохранённых игровых данных.
