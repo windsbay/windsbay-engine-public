@@ -53,6 +53,13 @@ def list_selections(project):
     return {"selections":[_selection_info(project,name,ids) for name,ids in sorted(sets.items())]}
 
 
+def _write(project,sets,*,was_present):
+    body={"selectionSchemaVersion":1,"selections":dict(sorted(sets.items()))}
+    # Only the sidecar is replaced; resources, scene JSON, and runtime output
+    # stay untouched. New sidecars have exclusive publication.
+    replace_bytes(project.root/SELECTIONS,json_bytes(body),exclusive=not was_present)
+
+
 def save_selection(project,name,ids,*,allow_replace=False):
     project.require_editable()
     _check_name(name)
@@ -75,11 +82,44 @@ def save_selection(project,name,ids,*,allow_replace=False):
             raise ProjectError(f"Selection @{name} already exists. Use --replace to change its membership.")
         if name not in sets and len(sets)==_MAX_SETS:
             raise ProjectError(f"An editor project supports up to {_MAX_SETS} saved selections.")
-        body={"selectionSchemaVersion":1,"selections":dict(sorted(({**sets,name:ids}).items()))}
-        # Only the sidecar is replaced; resources, scene JSON, and runtime output
-        # stay untouched. New sidecars have exclusive publication.
-        replace_bytes(project.root/SELECTIONS,json_bytes(body),exclusive=not was_present)
+        _write(project,{**sets,name:ids},was_present=was_present)
     return {**info,"changed":True}
+
+
+def rename_selection(project,name,new_name):
+    """Rename only a sidecar key; unresolved members are retained as-is."""
+    project.require_editable()
+    _check_name(name)
+    _check_name(new_name)
+    with locked_project(project.root):
+        sets,present=_read(project)
+        if name not in sets:
+            raise ProjectError(f"Unknown editor selection @{name}.")
+        ids=sets[name]
+        result={**_selection_info(project,new_name,ids),"previousName":name,"changed":name!=new_name}
+        if name==new_name:
+            return result
+        if new_name in sets:
+            raise ProjectError(f"Selection @{new_name} already exists; choose an unused name.")
+        updated=sets.copy()
+        del updated[name]
+        updated[new_name]=ids
+        _write(project,updated,was_present=present)
+        return result
+
+
+def remove_selection(project,name):
+    """Remove a set, never its scene objects or the editor sidecar file itself."""
+    project.require_editable()
+    _check_name(name)
+    with locked_project(project.root):
+        sets,present=_read(project)
+        if name not in sets:
+            raise ProjectError(f"Unknown editor selection @{name}.")
+        updated=sets.copy()
+        ids=updated.pop(name)
+        _write(project,updated,was_present=present)
+        return {**_selection_info(project,name,ids),"removed":True}
 
 
 def resolve_selection_ids(project,tokens):

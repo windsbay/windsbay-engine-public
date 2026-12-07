@@ -46,6 +46,13 @@ def main(argv=None):
     save_pick.add_argument("--replace",action="store_true",help="Replace an existing set explicitly")
     list_picks = sub.add_parser("list-selections", help="List named editor selections and missing object IDs")
     list_picks.add_argument("project",type=Path)
+    rename_pick = sub.add_parser("rename-selection", help="Rename an editor selection without changing its object IDs")
+    rename_pick.add_argument("project",type=Path)
+    rename_pick.add_argument("name")
+    rename_pick.add_argument("new_name")
+    remove_pick = sub.add_parser("remove-selection", help="Remove an editor selection, not its scene objects")
+    remove_pick.add_argument("project",type=Path)
+    remove_pick.add_argument("name")
     duplicate = sub.add_parser("duplicate", help="дублировать объект")
     duplicate.add_argument("project", type=Path)
     duplicate.add_argument("id")
@@ -330,6 +337,12 @@ def main(argv=None):
             elif command == "list-selections":
                 from scene_selection import list_selections
                 result=list_selections(project)
+            elif command == "rename-selection":
+                from scene_selection import rename_selection
+                result=rename_selection(project,options.name,options.new_name)
+            elif command == "remove-selection":
+                from scene_selection import remove_selection
+                result=remove_selection(project,options.name)
             elif command == "make-group":
                 from scene_selection import resolve_selection_ids
                 result = make_group(project, options.group,resolve_selection_ids(project,options.members))
