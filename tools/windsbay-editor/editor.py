@@ -106,6 +106,8 @@ def main(argv=None):
     scale_group.add_argument("ids", nargs="+")
     scale_group.add_argument("--factor", required=True, type=float)
     scale_group.add_argument("--positions-only", action="store_true", help="не изменять размеры моделей")
+    scale_group.add_argument("--dry-run",action="store_true",help="Report proposed spacing and size changes without saving")
+    scale_group.add_argument("--expected-plan-sha256",help="Require the exact plan returned by scale-group --dry-run")
     binding = sub.add_parser("bind", help="назначить материал и клип объекта")
     binding.add_argument("project", type=Path)
     binding.add_argument("id")
@@ -408,11 +410,17 @@ def main(argv=None):
                     project.save()
                 result={"objects":[item.as_data() for item in aimed]}
             elif command == "scale-group":
-                moved = project.scale_objects(options.pivot, options.ids, options.factor,
-                                              positions_only=options.positions_only)
-                if moved:
-                    project.save()
-                result = {"objects": [item.as_data() for item in moved]}
+                if options.dry_run or options.expected_plan_sha256 is not None:
+                    from translate_review import scale_with_review
+                    result=scale_with_review(project,options.pivot,options.ids,options.factor,
+                                             positions_only=options.positions_only,dry_run=options.dry_run,
+                                             expected_plan=options.expected_plan_sha256)
+                else:
+                    moved=project.scale_objects(options.pivot,options.ids,options.factor,
+                                                positions_only=options.positions_only)
+                    if moved:
+                        project.save()
+                    result={"objects":[item.as_data() for item in moved]}
             elif command == "install-extension":
                 project.install_extension(options.source)
                 result = project.extension

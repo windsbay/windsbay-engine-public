@@ -209,6 +209,8 @@ To verify a group move before saving, run python -B ./editor/editor.py translate
 
 Group rotation supports the same review/apply flow: python -B ./editor/editor.py rotate-group './my-quay' bench '@panels' --degrees 89 --angle 15 --dry-run. The report includes the fixed pivot and each target's position and yaw before/after snapping. Use the same command with --expected-plan-sha256 HASH instead of --dry-run to apply.
 
+For scaling, run python -B ./editor/editor.py scale-group './my-quay' bench '@panels' --factor 1.5 --dry-run. The report separates new positions from new model scales; --positions-only preserves the latter. Apply on the same mode with --expected-plan-sha256 HASH instead of --dry-run; a token from the other mode is refused.
+
 describe-selection reports the current transform and resource bindings in saved member order. Missing IDs stay in the report (ready=false); nothing is written or launched.
 
 Переименование сохраняет ID и их порядок, но требует свободного нового имени. После него в командах используется только новое @имя. Набор с устаревшими ID можно переименовать или удалить; отсутствующие ID при этом не исправляются и не удаляются из сцены. Удаление последнего набора оставляет пустой авторский файл. Команды атомарно обновляют только windsbay.selections.json, не меняя сцены, ресурсов или сохранённых игровых данных.
