@@ -39,6 +39,13 @@ def main(argv=None):
         edit.add_argument("--position", nargs=3, type=float, required=True, metavar=("X", "Y", "Z"))
         edit.add_argument("--yaw", type=float, default=0.0, help="поворот в градусах")
         edit.add_argument("--scale", type=float, default=None)
+    save_pick = sub.add_parser("save-selection", help="Save a reusable editor-only set of scene object IDs")
+    save_pick.add_argument("project",type=Path)
+    save_pick.add_argument("name")
+    save_pick.add_argument("members",nargs="+")
+    save_pick.add_argument("--replace",action="store_true",help="Replace an existing set explicitly")
+    list_picks = sub.add_parser("list-selections", help="List named editor selections and missing object IDs")
+    list_picks.add_argument("project",type=Path)
     duplicate = sub.add_parser("duplicate", help="дублировать объект")
     duplicate.add_argument("project", type=Path)
     duplicate.add_argument("id")
@@ -238,6 +245,10 @@ def main(argv=None):
             result = open_scene(options.workspace, options.godot)
         else:
             project = Project(options.project)
+            if command in {"translate","duplicate-group","rebind-model","rotate-group",
+                           "mirror-group","aim-group","scale-group"}:
+                from scene_selection import resolve_selection_ids
+                options.ids=resolve_selection_ids(project,options.ids)
             if command == "inspect":
                 result = project.inspect()
             elif command == "check-scene":
@@ -313,8 +324,15 @@ def main(argv=None):
                 result = replace_fbx_diffuse(project,options.asset_id,options.diffuse_dds,
                     expected_mesh=options.expected_mesh_sha256, expected_old_dds=options.expected_previous_dds_sha256,
                     expected_new_dds=options.expected_new_dds_sha256)
+            elif command == "save-selection":
+                from scene_selection import save_selection
+                result=save_selection(project,options.name,options.members,allow_replace=options.replace)
+            elif command == "list-selections":
+                from scene_selection import list_selections
+                result=list_selections(project)
             elif command == "make-group":
-                result = make_group(project, options.group, options.members)
+                from scene_selection import resolve_selection_ids
+                result = make_group(project, options.group,resolve_selection_ids(project,options.members))
             elif command == "place-group":
                 placed = place_group(project, options.group, options.prefix, options.position, options.yaw, options.scale)
                 project.save()
