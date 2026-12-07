@@ -420,6 +420,37 @@ class Project:
             self.change([updates.get(item.id, item) for item in self.objects])
         return tuple(updates.values())
 
+    def mirror_objects(self, anchor, targets, axis, *, positions_only=False):
+        """Reflect placement around an anchored vertical plane, never the mesh."""
+        self.require_editable()
+        names=tuple(targets)
+        if not names or anchor in names or len(set(names))!=len(names):
+            raise ProjectError("Choose distinct scene object IDs outside the mirror anchor.")
+        if axis not in ("x","z") or type(positions_only) is not bool:
+            raise ProjectError("Mirror reflects the world X or Z placement coordinate.")
+        pivot=self.find(anchor)
+        items=[self.find(name) for name in names]
+        updates={}
+        for before in items:
+            x,z,yaw=before.x,before.z,before.yaw
+            if axis=="x":
+                x=pivot.x+(pivot.x-x)
+            else:
+                z=pivot.z+(pivot.z-z)
+            if not positions_only:
+                # The editor's world-space forward vector is (sin(yaw),cos(yaw)).
+                # Preserve scale/mesh winding; only mirror that direction vector.
+                facing=-yaw if axis=="x" else 180.0-yaw
+                if math.fmod(facing-yaw,360.0):
+                    yaw=facing if -3600.0<=facing<=3600.0 else math.fmod(facing,360.0)
+            after=parse_object(dict(before.as_data(),position=[x,before.y,z],yawDegrees=yaw))
+            if after!=before:
+                updates[after.id]=after
+        # A late invalid destination must not leave the preceding placements mirrored.
+        if updates:
+            self.change([updates.get(item.id,item) for item in self.objects])
+        return tuple(updates.values())
+
     def scale_objects(self, anchor, targets, factor, *, positions_only=False):
         """Scale world offsets uniformly around an unchanged scene object."""
         self.require_editable()

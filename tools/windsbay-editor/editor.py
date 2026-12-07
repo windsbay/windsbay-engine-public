@@ -67,6 +67,12 @@ def main(argv=None):
     rotate.add_argument("ids", nargs="+")
     rotate.add_argument("--degrees", required=True, type=float)
     rotate.add_argument("--angle", default=0.0, type=float, help="привязать угол к указанному шагу")
+    mirror = sub.add_parser("mirror-group", help="Reflect selected placements through an anchored vertical plane, without mirroring mesh geometry")
+    mirror.add_argument("project",type=Path)
+    mirror.add_argument("pivot")
+    mirror.add_argument("ids",nargs="+")
+    mirror.add_argument("--axis",choices=("x","z"),required=True,help="World coordinate to reflect")
+    mirror.add_argument("--positions-only",action="store_true",help="Keep existing object facing")
     scale_group = sub.add_parser("scale-group", help="масштабировать объекты вокруг выбранной точки")
     scale_group.add_argument("project", type=Path)
     scale_group.add_argument("pivot")
@@ -332,6 +338,12 @@ def main(argv=None):
                 if moved:
                     project.save()
                 result = {"objects": [item.as_data() for item in moved]}
+            elif command == "mirror-group":
+                mirrored=project.mirror_objects(options.pivot,options.ids,options.axis,
+                                                positions_only=options.positions_only)
+                if mirrored:
+                    project.save()
+                result={"objects":[item.as_data() for item in mirrored]}
             elif command == "scale-group":
                 moved = project.scale_objects(options.pivot, options.ids, options.factor,
                                               positions_only=options.positions_only)
