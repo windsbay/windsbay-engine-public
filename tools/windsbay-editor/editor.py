@@ -53,6 +53,9 @@ def main(argv=None):
     rebind_model.add_argument("model")
     rebind_model.add_argument("ids",nargs="+")
     rebind_model.add_argument("--expected-model",required=True)
+    rebind_model.add_argument("--dry-run",action="store_true",help="Validate and report the proposed change without saving")
+    rebind_model.add_argument("--preview-dir",type=Path,help="With --dry-run, save before/after D3D11 to a fresh directory")
+    rebind_model.add_argument("--expected-scene-sha256",help="Require the exact saved scene reviewed in a previous dry-run")
     rotate = sub.add_parser("rotate-group", help="повернуть объекты вокруг выбранной точки")
     rotate.add_argument("project", type=Path)
     rotate.add_argument("pivot")
@@ -310,10 +313,11 @@ def main(argv=None):
                     project.save()
                 result = {"objects": [item.as_data() for item in moved]}
             elif command == "rebind-model":
-                rebound = project.rebind_models(options.ids,options.model,expected_model=options.expected_model)
-                if rebound:
-                    project.save()
-                result = {"objects":[item.as_data() for item in rebound]}
+                from rebind_review import rebind_with_review
+                result = rebind_with_review(project,options.ids,options.model,options.expected_model,
+                                            options.release,options.launcher,dry_run=options.dry_run,
+                                            preview_dir=options.preview_dir,
+                                            expected_scene_sha256=options.expected_scene_sha256)
             elif command == "rotate-group":
                 moved = project.rotate_objects(options.pivot, options.ids, options.degrees, angle=options.angle)
                 if moved:
