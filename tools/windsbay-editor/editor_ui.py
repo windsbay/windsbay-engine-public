@@ -523,9 +523,10 @@ class SceneReportDialog(simpledialog.Dialog):
 class GroupPlacementDialog(simpledialog.Dialog):
     """Edit the anchor transform; names are allocated from the live scene."""
 
-    def __init__(self, parent, group, center):
+    def __init__(self, parent, group, center, *, reference=None):
         self.group = group
         self.defaults = (*center, 0, 1)
+        self.reference = reference
         super().__init__(parent, "Точное размещение")
 
     def body(self, master):
@@ -547,7 +548,20 @@ class GroupPlacementDialog(simpledialog.Dialog):
             self.row_entries.append(entry)
         ttk.Label(master, text="При 1 экземпляре шаг не используется.").grid(
             row=8, columnspan=2, sticky="w", padx=5, pady=(2, 0))
+        if self.reference is not None:
+            ttk.Button(master, text="Позиция и поворот выделенного объекта",
+                       command=self.use_reference).grid(row=9, columnspan=2, sticky="ew", padx=5, pady=(6, 0))
+            ttk.Label(master, text=f"Объект: {self.reference.id}").grid(
+                row=10, columnspan=2, sticky="w", padx=5)
         return self.entries[0]
+
+    def use_reference(self):
+        # Copy only the pose, not scale or row settings. Use a round-trip
+        # float representation so an exact anchor does not drift on paste.
+        ref = self.reference
+        for entry, value in zip(self.entries, (ref.x, ref.y, ref.z, ref.yaw)):
+            entry.delete(0, "end")
+            entry.insert(0, repr(value))
 
     def validate(self):
         try:
@@ -1284,9 +1298,16 @@ class EditorWindow:
         if record.kind != "group" or not record.placeable:
             raise ProjectError("Этот шаблон нельзя разместить: проверьте его ресурсы.")
         x, z = self.camera_center
-        dialog = GroupPlacementDialog(self.root, record.asset_id, (x, 0.64, z))
+        selected = getattr(self, "selection", None)
+        reference = next((item for item in project.objects if item.id == selected), None)
+        if reference is None:
+            dialog = GroupPlacementDialog(self.root, record.asset_id, (x, 0.64, z))
+        else:
+            dialog = GroupPlacementDialog(self.root, record.asset_id, (x, 0.64, z), reference=reference)
         if dialog.result is None:
             return None
+        if self.current() is not project:
+            raise ProjectError("Открыт другой проект. Повторите размещение.")
         if isinstance(dialog.result, GroupRow):
             items = place_group_series(project, record.asset_id, dialog.result.placements())
             self.selection = items[0].id
