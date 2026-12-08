@@ -2,7 +2,7 @@
 
 #ifdef _WIN32
 
-#include <d3d9.h>
+#include <windows.h>
 
 namespace windsbay
 {
@@ -19,14 +19,16 @@ inline HResultDiagnostic DescribeHResult(HRESULT result) noexcept
 
     // D3D9 compatibility interfaces still report these codes. The Windows
     // system message table does not consistently describe their facility.
+    // Decode the public HRESULT facility/code pairs without importing the D3D9 header.
+    constexpr unsigned long compatibilityFacility = 0x876;
     const char *fallback = "No system message";
     switch (result)
     {
-    case D3DERR_INVALIDCALL: fallback = "D3DERR_INVALIDCALL"; break;
-    case D3DERR_NOTAVAILABLE: fallback = "D3DERR_NOTAVAILABLE"; break;
-    case D3DERR_DEVICELOST: fallback = "D3DERR_DEVICELOST"; break;
-    case D3DERR_DEVICENOTRESET: fallback = "D3DERR_DEVICENOTRESET"; break;
-    case D3DERR_OUTOFVIDEOMEMORY: fallback = "D3DERR_OUTOFVIDEOMEMORY"; break;
+    case MAKE_HRESULT(SEVERITY_ERROR, compatibilityFacility, 2156): fallback = "D3DERR_INVALIDCALL"; break;
+    case MAKE_HRESULT(SEVERITY_ERROR, compatibilityFacility, 2154): fallback = "D3DERR_NOTAVAILABLE"; break;
+    case MAKE_HRESULT(SEVERITY_ERROR, compatibilityFacility, 2152): fallback = "D3DERR_DEVICELOST"; break;
+    case MAKE_HRESULT(SEVERITY_ERROR, compatibilityFacility, 2153): fallback = "D3DERR_DEVICENOTRESET"; break;
+    case MAKE_HRESULT(SEVERITY_ERROR, compatibilityFacility, 380): fallback = "D3DERR_OUTOFVIDEOMEMORY"; break;
     default: break;
     }
 
