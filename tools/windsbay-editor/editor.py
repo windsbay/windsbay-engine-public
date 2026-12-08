@@ -275,6 +275,9 @@ def main(argv=None):
     npc_action.add_argument("--replace-existing", action="store_true")
     npc_actions = sub.add_parser("list-npc-actions", help="List authored NPC interaction actions")
     npc_actions.add_argument("project", type=Path)
+    remove_npc = sub.add_parser("remove-npc-action", help="Remove the authored NPC action for a static object")
+    remove_npc.add_argument("project", type=Path)
+    remove_npc.add_argument("object")
     extension = sub.add_parser("install-extension")
     extension.add_argument("project", type=Path)
     extension.add_argument("source", type=Path)
@@ -544,6 +547,9 @@ def main(argv=None):
                 result = configure_npc_action(project, dict(npc=options.npc, object=options.object,
                     position=options.position, yawDegrees=options.yaw, scale=options.scale,
                     seconds=options.seconds), options.replace_existing)
+            elif command == "remove-npc-action":
+                from npc_scene_actions import remove_npc_action
+                result = remove_npc_action(project, options.object)
             elif command == "list-npc-actions":
                 from npc_scene_actions import read_npc_actions
                 project.require_editable()

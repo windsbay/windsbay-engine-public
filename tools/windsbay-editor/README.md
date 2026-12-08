@@ -348,3 +348,12 @@ Keep a single controlling source per target (one NPC or trigger zones);
 the two toggle poses consume two of the scene's 32 action slots. The authored
 configuration survives portable export; temporary runtime state restarts on
 scene load. This animates the render transform, not physics colliders.
+
+In the native editor, use the NPC toolbar shortcut or the Inspector's NPC
+actions section. Pick a saved, interactive NPC and an unclaimed static
+object. New drafts start from the target's scene pose. Existing rows show the
+saved cue, open pose and duration; Edit changes the actor or destination
+without changing the target key. Cancel discards the draft, and removing a
+binding requires an inline second confirmation; the object remains in the
+scene. Play Preview uses the normal saved project preview after preflight.
+The equivalent removal command is remove-npc-action PROJECT TARGET_OBJECT.

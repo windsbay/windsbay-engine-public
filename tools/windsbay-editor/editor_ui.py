@@ -814,6 +814,7 @@ class EditorWindow:
                                 command=lambda: self.invoke(self.restore_start_camera))
         camera_button.configure(menu=camera_menu)
         camera_button.pack(side="left", padx=(6, 0))
+        self.button(tools, "NPC…", self.choose_npc_actions).pack(side="left", padx=(6, 0))
 
         body = ttk.Frame(self.root, padding=(17, 0, 17, 0))
         body.pack(fill="both", expand=True)
@@ -960,6 +961,12 @@ class EditorWindow:
         self.models.pack(fill="x", pady=(8, 7))
         self.add_button = self.button(right, "Добавить объект…", self.choose_add)
         self.add_button.pack(fill="x")
+        # NPC authoring reuses the scrollable Inspector, not another window.
+        self.npc_actions_container=ttk.LabelFrame(right,text="Действия NPC")
+        self.npc_actions_container.pack(fill="x",pady=(8,0))
+        self.npc_actions_canvas=inspector_canvas
+        self.npc_actions_panel=None
+        self.button(self.npc_actions_container,"Показать действия NPC",self.choose_npc_actions).pack(fill="x")
 
         ttk.Label(self.root, textvariable=self.status, style="Status.TLabel",
                   padding=(17, 11)).pack(fill="x")
@@ -1049,6 +1056,29 @@ class EditorWindow:
         path = filedialog.askdirectory(parent=self.root, title="Папка с windsbay.project.json")
         if path and self.ask_dirty():
             self.open_project(path)
+
+    def choose_npc_actions(self):
+        from npc_actions_ui import NpcActionsPanel
+        project=self.current()
+        project.require_editable()
+        if project.dirty:
+            raise ProjectError("Сохраните сцену перед настройкой действий NPC.")
+        def check_editor():
+            current=self.current()
+            if current.root!=project.root or current.dirty:
+                raise ProjectError("Сохраните текущую сцену перед изменением действий.")
+
+        if self.npc_actions_panel is None:
+            self.npc_actions_panel=NpcActionsPanel(self.npc_actions_container,project,
+                self.close_npc_actions,lambda: self.invoke(self.preview),self.selection,check_editor)
+            self.npc_actions_panel.pack(fill="both",expand=True)
+        self.npc_actions_panel.selected_object=self.selection
+        self.npc_actions_canvas.after_idle(lambda: self.npc_actions_canvas.yview_moveto(1))
+
+    def close_npc_actions(self):
+        if self.npc_actions_panel is not None:
+            self.npc_actions_panel.destroy()
+            self.npc_actions_panel=None
 
     def save_start_camera(self):
         from scene_camera import configure_start_camera
@@ -1284,6 +1314,8 @@ class EditorWindow:
 
     def refresh(self):
         project = self.project
+        if self.npc_actions_panel is not None and (project is None or self.npc_actions_panel.root_path!=project.root):
+            self.close_npc_actions()
         self.resource_browser.set_project(project)
         if not project:
             self.refresh_outliner()
