@@ -106,43 +106,58 @@ def choose_prefix(project,members,base):
 
 
 def place_group(project,name,prefix,position,yaw=0,scale=1):
+    """Keep the editor's single-instance action on the same placement rules."""
+    return place_group_series(project,name,((prefix,position,yaw,scale),))
+
+
+def place_group_series(project,name,placements,*,dry_run=False):
+    """Plan all instances before one scene change (or return the plan only)."""
     project.require_editable()
     relative=relative_path(name)
-    if prefix is not None and (not isinstance(prefix,str) or not BASENAME.fullmatch(prefix) or len(prefix)>40):
-        raise ProjectError("Invalid group instance prefix")
     group_path=project.root/relative
     require_plain(project.root/"resource",directory=True)
     require_plain(group_path.parent,directory=True)
     _,members,_=read_group(group_path)
-    # UI callers reserve an unused prefix using the very same members being placed.
-    if prefix is None:
-        prefix=choose_prefix(project,members,name[:28])
-    root=parse_object(dict(id=prefix,model=members[0].model,position=list(position),
-                           yawDegrees=yaw,scale=scale))
-    created=[]
+    if not placements:
+        raise ProjectError("Specify at least one group placement")
     used={item.id.casefold() for item in project.objects}
-    if len(used)+len(members)>64:
-        raise ProjectError("This group would exceed the 64 object limit")
+    if len(used)+len(members)*len(placements)>64:
+        raise ProjectError("This group placement would exceed the 64 object limit")
     models=project.root/"resource/models"
     require_plain(models,directory=True)
-    for item in members:
-        project.require_model(item.model)
+    for model in dict.fromkeys(item.model for item in members):
+        project.require_model(model)
         # The project model index is a snapshot; recheck resources at commit.
         try:
-            require_plain(models/f"{item.model}.gm")
+            require_plain(models/f"{model}.gm")
         except FileNotFoundError as error:
-            raise ProjectError(f"Модель {item.model}.gm отсутствует. Обновите список ресурсов.") from error
-        x,z=spin(item.x*root.scale,item.z*root.scale,root.yaw)
-        new=parse_object(dict(item.as_data(),id=group_name(root.id,item.id),
-            position=[root.x+x,root.y+item.y*root.scale,root.z+z],
-            yawDegrees=angle(root.yaw+item.yaw),scale=root.scale*item.scale))
-        if new.id.casefold() in used:
-            raise ProjectError(f"Object name already exists: {new.id}")
-        created.append(new)
-        used.add(new.id.casefold())
+            raise ProjectError(f"Missing model {model}.gm; refresh the resource list.") from error
+
+    created=[]
+    for prefix,position,yaw,scale in placements:
+        # The single-instance UI can still reserve a free prefix. Batch inputs
+        # are explicit, so the dry run and apply have the same object IDs.
+        if prefix is None:
+            if len(placements)!=1:
+                raise ProjectError("Specify an explicit prefix for each group placement")
+            prefix=choose_prefix(project,members,name[:28])
+        if not isinstance(prefix,str) or not BASENAME.fullmatch(prefix) or len(prefix)>40:
+            raise ProjectError("Invalid group instance prefix")
+        root=parse_object(dict(id=prefix,model=members[0].model,position=list(position),
+                               yawDegrees=yaw,scale=scale))
+        for item in members:
+            x,z=spin(item.x*root.scale,item.z*root.scale,root.yaw)
+            new=parse_object(dict(item.as_data(),id=group_name(root.id,item.id),
+                position=[root.x+x,root.y+item.y*root.scale,root.z+z],
+                yawDegrees=angle(root.yaw+item.yaw),scale=root.scale*item.scale))
+            if new.id.casefold() in used:
+                raise ProjectError(f"Object name already exists: {new.id}")
+            created.append(new)
+            used.add(new.id.casefold())
     combined=[*project.objects,*created]
-    # Validate all inherited assets and scene-wide clip/event budgets before
-    # recording the single undo step; no partial placement is observable.
+    # Check inherited assets and scene-wide clip/event budgets for the whole
+    # series before any instance becomes visible or adds an undo record.
     build_bindings(project.root,combined)
-    project.change(combined)
+    if not dry_run:
+        project.change(combined)
     return tuple(created)

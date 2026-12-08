@@ -10,7 +10,7 @@ from project_model import Project, ProjectError, new_project
 from services import TEMPLATE, defaults, export, launch, launch_saved_preview, require_native_frame, runtime_readiness
 from scene_preflight import scene_preflight
 from scene_bindings import configure_npc
-from scene_groups import make_group, place_group
+from scene_groups import make_group, place_group_series
 from material_profiles import set_texture_quality
 from reimport_resource import reimport
 
@@ -193,6 +193,10 @@ def main(argv=None):
     placement.add_argument("--position", type=float, nargs=3, required=True, metavar=("X", "Y", "Z"))
     placement.add_argument("--yaw", type=float, default=0.0)
     placement.add_argument("--scale", type=float, default=1.0)
+    placement.add_argument("--also", action="append", nargs=6, default=[],
+                           metavar=("PREFIX","X","Y","Z","YAW","SCALE"),
+                           help="Add an explicit pose for the same group; all instances are saved together")
+    placement.add_argument("--dry-run", action="store_true", help="Report every new object without saving")
     quality = sub.add_parser("texture-quality", help="выбрать разрешение текстур в сборке и предпросмотре")
     quality.add_argument("project", type=Path)
     quality.add_argument("mode", choices=("low", "high"))
@@ -359,8 +363,12 @@ def main(argv=None):
                 from scene_selection import resolve_selection_ids
                 result = make_group(project, options.group,resolve_selection_ids(project,options.members))
             elif command == "place-group":
-                placed = place_group(project, options.group, options.prefix, options.position, options.yaw, options.scale)
-                project.save()
+                placements = [(options.prefix, options.position, options.yaw, options.scale)]
+                for prefix, x, y, z, yaw, scale in options.also:
+                    placements.append((prefix, [float(x), float(y), float(z)], float(yaw), float(scale)))
+                placed = place_group_series(project, options.group, placements, dry_run=options.dry_run)
+                if not options.dry_run:
+                    project.save()
                 result = {"objects": [item.as_data() for item in placed]}
             elif command == "texture-quality":
                 result = set_texture_quality(project, options.mode)
