@@ -176,8 +176,7 @@ int WBEditorBindNPC(float x, float y, float z, float scale, float dx, float dz, 
     wbEditorNPCSeconds[clip] = seconds;
     wbEditorNPCInteractionR2[clip] = radius * radius;
     wbEditorNPCCue[clip] = cue;
-    if (wbEditorNPCCount == 0)
-        SetEventHandler("WindsBayEditorRequestInteract", "WBEditorReadInteract", 0);
+    // The scene lifecycle attaches the shared interaction handler after spawn succeeds.
     wbEditorNPCCount++;
     Trace("WB_EDITOR_NPC_BOUND id=" + wbEditorClipId[clip] + " cue=" + cue);
     return 1;

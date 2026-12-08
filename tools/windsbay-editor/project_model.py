@@ -823,7 +823,8 @@ class Project:
                 "}",
                 "",
             ])
-        return "\n".join([*helper, "int SpawnEditorObjects()", "{", *calls, "    return 1;", "}", ""])
+        from scene_lifecycle import lifecycle_script
+        return "\n".join([*helper, lifecycle_script(calls, clips, bool(triggers), bool(actions or npc_actions))])
 
     def materialize(self, destination):
         destination.mkdir()
