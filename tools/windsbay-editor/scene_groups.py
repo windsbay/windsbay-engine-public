@@ -1,11 +1,12 @@
 """WB-RM-1603: reusable scene groups; one undo step per placement."""
+from dataclasses import dataclass
 import hashlib
 import math
 from pathlib import Path
 
 from project_model import (
-    PROJECT_ID, BASENAME, ProjectError, check_version, exact_fields, json_bytes,
-    locked_project, parse_object, read_json, replace_bytes, require_plain,
+    PROJECT_ID, BASENAME, MAX_SCENE_OBJECTS, ProjectError, check_version, exact_fields, json_bytes,
+    locked_project, parse_object, read_json, replace_bytes, require_plain, validate_array_parameters,
 )
 from scene_bindings import binding_path, build_bindings
 
@@ -96,13 +97,29 @@ def group_name(prefix,name):
     return f"{text[:53]}-{digest}"
 
 
-def choose_prefix(project,members,base):
-    occupied={item.id.casefold() for item in project.objects}
+def choose_prefix(occupied,members,base):
     for i in range(1,len(occupied)+2):
         prefix=base if i==1 else f"{base}-{i}"
         if not any(group_name(prefix,m.id).casefold() in occupied for m in members):
             return prefix
     raise ProjectError("No unused prefix for this group")
+
+
+@dataclass(frozen=True)
+class GroupRow:
+    position: tuple
+    yaw: float
+    scale: float
+    count: int
+    spacing: float
+
+    def placements(self):
+        # The entered distance is between anchors in scene units, not scaled
+        # by the size of each module. Local +X follows the group's rotation.
+        validate_array_parameters(self.count,(self.spacing,0,0),MAX_SCENE_OBJECTS)
+        x,y,z=self.position
+        dx,dz=spin(self.spacing,0,self.yaw)
+        return tuple((None,(x+i*dx,y,z+i*dz),self.yaw,self.scale) for i in range(self.count))
 
 
 def place_group(project,name,prefix,position,yaw=0,scale=1):
@@ -121,8 +138,8 @@ def place_group_series(project,name,placements,*,dry_run=False):
     if not placements:
         raise ProjectError("Specify at least one group placement")
     used={item.id.casefold() for item in project.objects}
-    if len(used)+len(members)*len(placements)>64:
-        raise ProjectError("This group placement would exceed the 64 object limit")
+    if len(used)+len(members)*len(placements)>MAX_SCENE_OBJECTS:
+        raise ProjectError(f"This group placement would exceed the {MAX_SCENE_OBJECTS} object limit")
     models=project.root/"resource/models"
     require_plain(models,directory=True)
     for model in dict.fromkeys(item.model for item in members):
@@ -135,12 +152,10 @@ def place_group_series(project,name,placements,*,dry_run=False):
 
     created=[]
     for prefix,position,yaw,scale in placements:
-        # The single-instance UI can still reserve a free prefix. Batch inputs
-        # are explicit, so the dry run and apply have the same object IDs.
+        # Reserve against the live scene and earlier instances in this edit.
+        # CLI callers still provide explicit prefixes for deterministic plans.
         if prefix is None:
-            if len(placements)!=1:
-                raise ProjectError("Specify an explicit prefix for each group placement")
-            prefix=choose_prefix(project,members,name[:28])
+            prefix=choose_prefix(used,members,name[:28])
         if not isinstance(prefix,str) or not BASENAME.fullmatch(prefix) or len(prefix)>40:
             raise ProjectError("Invalid group instance prefix")
         root=parse_object(dict(id=prefix,model=members[0].model,position=list(position),

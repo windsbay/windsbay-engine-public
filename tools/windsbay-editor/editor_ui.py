@@ -18,7 +18,7 @@ from project_model import (MAX_SCALE, MAX_SCENE_OBJECTS, MIN_SCALE, Project, Pro
 from reimport_resource import reimport
 from resource_browser import ResourceBrowser
 from resource_index import gm_info
-from scene_groups import make_group, place_group, relative_path
+from scene_groups import GroupRow, make_group, place_group, place_group_series, relative_path
 from runtime_viewport import RuntimeViewport
 from resource_usage import asset_usage, binding_location
 from scene_bindings import binding_path, build_bindings, descriptors
@@ -423,6 +423,16 @@ class GroupPlacementDialog(simpledialog.Dialog):
             entry.insert(0, f"{value:.8g}")
             entry.grid(row=i, column=1, padx=5, pady=2)
             self.entries.append(entry)
+        self.row_entries = []
+        for i, (label, initial) in enumerate((
+                ("Экземпляров", "1"), ("Шаг по локальной X", "2")), 6):
+            ttk.Label(master, text=label).grid(row=i, column=0, sticky="w", padx=5)
+            entry = ttk.Entry(master, width=15)
+            entry.insert(0, initial)
+            entry.grid(row=i, column=1, padx=5, pady=2)
+            self.row_entries.append(entry)
+        ttk.Label(master, text="При 1 экземпляре шаг не используется.").grid(
+            row=8, columnspan=2, sticky="w", padx=5, pady=(2, 0))
         return self.entries[0]
 
     def validate(self):
@@ -431,13 +441,22 @@ class GroupPlacementDialog(simpledialog.Dialog):
             x, y, z, yaw, scale = values
             # Reuse the scene's transform rules, including finite-value and scale bounds.
             parse_object(dict(id="anchor", model="anchor", position=[x, y, z], yawDegrees=yaw, scale=scale))
+            result = ((x, y, z), yaw, scale)
+            if getattr(self, "row_entries", None):
+                copies, spacing = self.row_entries
+                count = int(copies.get().strip())
+                if count != 1:
+                    result = GroupRow((x, y, z), yaw, scale, count,
+                                      float(spacing.get().strip().replace(",", ".")))
+                    # Validate input here; live scene capacity is checked at commit.
+                    result.placements()
         except ProjectError as error:
             messagebox.showerror("Точное размещение", str(error), parent=self)
             return False
         except ValueError:
             messagebox.showerror("Точное размещение", "Введите числа во все поля.", parent=self)
             return False
-        self.result = ((x, y, z), yaw, scale)
+        self.result = result
         return True
 
 
@@ -1045,6 +1064,12 @@ class EditorWindow:
         dialog = GroupPlacementDialog(self.root, record.asset_id, (x, 0.64, z))
         if dialog.result is None:
             return None
+        if isinstance(dialog.result, GroupRow):
+            items = place_group_series(project, record.asset_id, dialog.result.placements())
+            self.selection = items[0].id
+            self.refresh()
+            self.status.set(f"Ряд из {dialog.result.count} экземпляров. Объектов: {len(items)}.")
+            return items
         position, yaw, scale = dialog.result
         return self.place_template(project, record.asset_id, position, yaw, scale)
 
