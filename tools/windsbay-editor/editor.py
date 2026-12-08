@@ -10,7 +10,7 @@ from project_model import Project, ProjectError, new_project
 from services import TEMPLATE, defaults, export, launch, launch_saved_preview, require_native_frame, runtime_readiness
 from scene_preflight import scene_preflight
 from scene_bindings import configure_npc
-from scene_groups import make_group, place_group_series
+from scene_groups import make_group, place_group_series, update_group
 from material_profiles import set_texture_quality
 from reimport_resource import reimport
 
@@ -186,6 +186,13 @@ def main(argv=None):
     group.add_argument("project", type=Path)
     group.add_argument("group")
     group.add_argument("members", nargs="+", help="первый id задаёт начало и ориентацию")
+    update_kit = sub.add_parser("update-group", help="Refresh an existing template from scene objects")
+    update_kit.add_argument("project", type=Path)
+    update_kit.add_argument("group")
+    update_kit.add_argument("members", nargs="+", help="Object IDs or saved selection; first object is the anchor")
+    update_mode = update_kit.add_mutually_exclusive_group(required=True)
+    update_mode.add_argument("--dry-run", action="store_true", help="Review old and proposed template without writing")
+    update_mode.add_argument("--expected-plan-sha256", help="Apply the exact reviewed template update")
     placement = sub.add_parser("place-group", help="разместить новую копию группы")
     placement.add_argument("project", type=Path)
     placement.add_argument("group")
@@ -362,6 +369,10 @@ def main(argv=None):
             elif command == "make-group":
                 from scene_selection import resolve_selection_ids
                 result = make_group(project, options.group,resolve_selection_ids(project,options.members))
+            elif command == "update-group":
+                from scene_selection import resolve_selection_ids
+                result = update_group(project, options.group, resolve_selection_ids(project, options.members),
+                                      dry_run=options.dry_run, expected_plan_sha256=options.expected_plan_sha256)
             elif command == "place-group":
                 placements = [(options.prefix, options.position, options.yaw, options.scale)]
                 for prefix, x, y, z, yaw, scale in options.also:

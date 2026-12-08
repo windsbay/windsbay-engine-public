@@ -1,11 +1,12 @@
 """WB-RM-1603: reusable scene groups; one undo step per placement."""
+from contextlib import nullcontext
 from dataclasses import dataclass
 import hashlib
 import math
 from pathlib import Path
 
 from project_model import (
-    PROJECT_ID, BASENAME, MAX_SCENE_OBJECTS, ProjectError, check_version, exact_fields, json_bytes,
+    PROJECT_ID, BASENAME, MAX_SCENE_OBJECTS, SCENE, ProjectError, check_version, exact_fields, json_bytes,
     locked_project, parse_object, read_json, replace_bytes, require_plain, validate_array_parameters,
 )
 from scene_bindings import binding_path, build_bindings
@@ -30,6 +31,10 @@ def angle(yaw):
 
 def read_group(path):
     data,_=read_json(path)
+    return decode_group(path,data)
+
+
+def decode_group(path,data):
     check_version(data,"groupSchemaVersion")
     exact_fields(data,{"groupSchemaVersion","id","objects"},str(path))
     name=data["id"]
@@ -51,7 +56,7 @@ def read_group(path):
     return name,members,tuple(dict.fromkeys(dependencies))
 
 
-def make_group(project,name,ids):
+def group_from_scene(project,name,ids):
     project.require_editable()
     relative=relative_path(name)
     if not 1<=len(ids)<=_GROUP_LIMIT or len(set(ids))!=len(ids):
@@ -66,14 +71,56 @@ def make_group(project,name,ids):
         rows.append(local.as_data())
     build_bindings(project.root,members)
     content=json_bytes(dict(groupSchemaVersion=1,id=name,objects=rows))
+    return dict(group=name,path=relative,anchor=origin.id,objects=rows),content
+
+
+def make_group(project,name,ids):
+    result,content=group_from_scene(project,name,ids)
     with locked_project(project.root):
         require_plain(project.root/"resource",directory=True)
-        group=project.root/relative
+        group=project.root/result["path"]
         group.parent.mkdir(exist_ok=True)
         require_plain(group.parent,directory=True)
         # Publish only complete data; an existing template is never replaced.
         replace_bytes(group, content, exclusive=True)
-    return dict(group=name,path=relative,anchor=origin.id,objects=rows)
+    return result
+
+
+def update_group(project,name,ids,*,dry_run=False,expected_plan_sha256=None):
+    project.require_editable()
+    if dry_run == (expected_plan_sha256 is not None):
+        raise ProjectError("Use update-group --dry-run, or provide --expected-plan-sha256 to apply")
+    relative=relative_path(name)
+    group=project.root/relative
+    lock=nullcontext() if dry_run else locked_project(project.root)
+    with lock:
+        require_plain(project.root/"resource",directory=True)
+        require_plain(group.parent,directory=True)
+        existing,old=read_json(group)
+        _,previous,_=decode_group(group,existing)
+        if not dry_run:
+            scene=project.root/SCENE
+            require_plain(scene)
+            if scene.read_bytes()!=project.saved_data:
+                raise ProjectError("The scene changed during update. Reload it and preview again.")
+        proposal,replacement=group_from_scene(project,name,ids)
+        models=project.root/"resource/models"
+        require_plain(models,directory=True)
+        for model in dict.fromkeys(item["model"] for item in proposal["objects"]):
+            require_plain(models/f"{model}.gm")
+        after=hashlib.sha256(replacement).hexdigest()
+        before=hashlib.sha256(old).hexdigest()
+        plan={**proposal,"previousObjects":[item.as_data() for item in previous],
+              "templateBeforeSHA256":before,"templateAfterSHA256":after}
+        # Pin the current template and exactly the proposed template, not
+        # unrelated scene edits or the payloads of its referenced assets.
+        digest=hashlib.sha256(json_bytes(plan)).hexdigest()
+        if not dry_run:
+            if digest!=expected_plan_sha256.lower():
+                raise ProjectError("The group update plan changed. Preview it again before applying.")
+            if old!=replacement:
+                replace_bytes(group,replacement)
+        return {**plan,"planSHA256":digest,"changed":old!=replacement,"applied":not dry_run}
 
 
 
