@@ -24,10 +24,11 @@ def lifecycle_script(calls, clips, triggers, actions, audio=False):
         lines += release_entities("wbEditorPoseEntity", "wbEditorPoseCount")
         lines += ["    for (i = 0; i < wbEditorClipCount; i++)", "    {"]
         for field in ("ClipLength", "ClipCarry", "ClipTraced", "ClipBirth", "NPCEnabled", "NPCPhase",
-                      "NPCLegCount", "NPCLegIndex", "NPCLegElapsed"):
+                      "NPCLegCount", "NPCLegIndex", "NPCLegElapsed", "AltLength",
+                      "StateActive", "StateRequested"):
             lines.append(f"        wbEditor{field}[i] = 0;")
         lines += ["    }"]
-        for field in ("ClipCount", "EventCount", "NPCCount", "TriggerNPCSlot"):
+        for field in ("ClipCount", "EventCount", "NPCCount", "TriggerNPCSlot", "AltBuilding"):
             lines.append(f"    wbEditor{field} = 0;")
     if triggers:
         lines += [

@@ -255,6 +255,15 @@ def main(argv=None):
             audio.add_argument("--wav", required=True)
             audio.add_argument("--gain", type=float, default=0.5)
             audio.add_argument("--replace-existing", action="store_true")
+    for animation_command in ("configure-clip-transition", "remove-clip-transition", "list-clip-transitions"):
+        anim = sub.add_parser(animation_command, help="Manage native two-state baked clip transitions")
+        anim.add_argument("project", type=Path)
+        if animation_command != "list-clip-transitions":
+            anim.add_argument("object")
+        if animation_command == "configure-clip-transition":
+            anim.add_argument("trigger")
+            anim.add_argument("alternate")
+            anim.add_argument("--replace-existing", action="store_true")
     lighting = sub.add_parser("configure-lighting", help="Author native D3D11 environment lighting")
     lighting.add_argument("project", type=Path)
     lighting.add_argument("profile", choices=PROFILES)
@@ -560,6 +569,16 @@ def main(argv=None):
                 else:
                     result = configure_audio(project, options.trigger, options.phase, wav=options.wav,
                                              gain=options.gain, replace_existing=options.replace_existing)
+            elif command in {"configure-clip-transition", "remove-clip-transition", "list-clip-transitions"}:
+                from scene_clip_transitions import configure_transition, read_rows, resolve_transitions
+                if command == "list-clip-transitions":
+                    resolve_transitions(project.root, project.objects)
+                    result = {"transitions": read_rows(project.root)}
+                elif command == "remove-clip-transition":
+                    result = configure_transition(project, options.object, remove=True)
+                else:
+                    result = configure_transition(project, options.object, options.trigger, options.alternate,
+                                                  replace_existing=options.replace_existing)
             elif command == "configure-lighting":
                 from scene_lighting import configure_lighting
                 result = configure_lighting(project, options.profile, sunShadows=options.sun_shadows,

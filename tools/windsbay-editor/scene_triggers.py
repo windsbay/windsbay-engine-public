@@ -74,6 +74,8 @@ def configure_trigger(project, row, replace_existing=False):
         read_scene_actions(project.root,ordered,project.objects)
         from scene_audio import read_scene_audio
         read_scene_audio(project.root,ordered)
+        from scene_clip_transitions import resolve_transitions
+        resolve_transitions(project.root,project.objects,zones=ordered)
         content = json_bytes(dict(triggerSchemaVersion=1,zones=ordered))
         if not had_descriptor or path.read_bytes()!=content:
             replace_bytes(path,content,exclusive=not had_descriptor)

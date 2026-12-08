@@ -9,6 +9,15 @@ float wbEditorClipCarry[64];
 int wbEditorClipTraced[64];
 string wbEditorClipId[64];
 int wbEditorClipBirth[64];
+string wbEditorDefaultClip[64];
+string wbEditorAlternateClip[64];
+string wbEditorStateZone[64];
+int wbEditorAltBuilding;
+int wbEditorAltStart[64];
+int wbEditorAltLength[64];
+float wbEditorAltRate[64];
+int wbEditorStateActive[64];
+int wbEditorStateRequested[64];
 int wbEditorEventCount;
 int wbEditorEventClip[256];
 int wbEditorEventFrame[256];
@@ -54,13 +63,48 @@ void WBEditorBeginClip(string entityId, string clip, int fps)
     int current;
     index = wbEditorClipCount;
     current = editorCount - 1;
+    wbEditorAltBuilding = 0;
     wbEditorClipId[index] = entityId;
+    wbEditorDefaultClip[index] = clip;
     wbEditorClipStart[index] = wbEditorPoseCount;
     wbEditorClipCurrent[index] = wbEditorPoseCount;
     wbEditorClipRate[index] = 1.0 / fps;
     LayerDelObject(1, &editorEntities[current]);
     wbEditorClipCount++;
     Trace("WB_EDITOR_CLIP id=" + entityId + " asset=" + clip + " fps=" + fps);
+}
+
+void WBEditorBeginAlternate(string zone, string asset, int fps)
+{
+    int clip;
+    clip = wbEditorClipCount - 1;
+    wbEditorAltBuilding = 1;
+    wbEditorAltStart[clip] = wbEditorPoseCount;
+    wbEditorAltRate[clip] = 1.0 / fps;
+    wbEditorStateZone[clip] = zone;
+    wbEditorAlternateClip[clip] = asset;
+}
+
+void WBEditorReadClipTransition()
+{
+    int clip;
+    string zone;
+    string cue;
+    string phase;
+    zone = GetEventData();
+    cue = GetEventData();
+    phase = GetEventData();
+    if (phase != "enter" && phase != "exit") return;
+    // Stage the desired state, never switch while another event is being
+    // emitted. Repeated samples in the same zone do not restart a clip.
+    for (clip = 0; clip < wbEditorClipCount; clip++)
+    {
+        if (wbEditorAltLength[clip] > 0 && wbEditorStateZone[clip] == zone)
+        {
+            if (phase == "enter") wbEditorStateRequested[clip] = 1;
+            else wbEditorStateRequested[clip] = 0;
+        }
+    }
 }
 
 int WBEditorAddClipFrame(string model, string technique, float x, float y, float z, float yaw, float scale)
@@ -78,8 +122,15 @@ int WBEditorAddClipFrame(string model, string technique, float x, float y, float
     s = sin(yaw) * scale;
     SendMessage(&wbEditorPoseEntity[slot], "lffffffffffff", 20506, x, y, z,
         c, 0.0, 0.0 - s, 0.0, scale, 0.0, s, 0.0, c);
-    if (wbEditorClipLength[clip] == 0) LayerAddObject(1, &wbEditorPoseEntity[slot], 100);
-    wbEditorClipLength[clip]++;
+    if (wbEditorAltBuilding != 0)
+    {
+        wbEditorAltLength[clip]++;
+    }
+    else
+    {
+        if (wbEditorClipLength[clip] == 0) LayerAddObject(1, &wbEditorPoseEntity[slot], 100);
+        wbEditorClipLength[clip]++;
+    }
     wbEditorPoseCount++;
     return 1;
 }
@@ -87,22 +138,32 @@ int WBEditorAddClipFrame(string model, string technique, float x, float y, float
 int WBEditorAddClipEvent(int frame, string name)
 {
     int clip;
+    int start;
+    int length;
     clip = wbEditorClipCount - 1;
-    if (clip < 0 || frame < 0 || frame >= wbEditorClipLength[clip] || wbEditorEventCount >= 256)
-        return 0;
+    if (clip < 0 || frame < 0 || wbEditorEventCount >= 256) return 0;
+    start = wbEditorClipStart[clip];
+    length = wbEditorClipLength[clip];
+    if (wbEditorAltBuilding != 0)
+    {
+        start = wbEditorAltStart[clip];
+        length = wbEditorAltLength[clip];
+    }
+    if (frame >= length) return 0;
     wbEditorEventClip[wbEditorEventCount] = clip;
-    wbEditorEventFrame[wbEditorEventCount] = frame;
+    // Same event path; absolute pose separates equal frame numbers by state.
+    wbEditorEventFrame[wbEditorEventCount] = start + frame;
     wbEditorEventName[wbEditorEventCount] = name;
     wbEditorEventCount++;
     return 1;
 }
 
-void WBEditorEmitClipEvents(int clip, int frame)
+void WBEditorEmitClipEvents(int clip, int pose, int frame)
 {
     int i;
     for (i = 0; i < wbEditorEventCount; i++)
     {
-        if (wbEditorEventClip[i] == clip && wbEditorEventFrame[i] == frame)
+        if (wbEditorEventClip[i] == clip && wbEditorEventFrame[i] == pose)
         {
             Trace("WB_EDITOR_CLIP_EVENT id=" + wbEditorClipId[clip] + " cue=" + wbEditorEventName[i] + " frame=" + frame);
             // Event name is fixed, only validated scene id/cue/index are data.
@@ -291,33 +352,57 @@ void WBEditorTickClips()
     int clip;
     int current;
     int nextPose;
+    int start;
     int end;
     float dt;
+    float rate;
+    string asset;
     dt = GetDeltaTime() * 0.001;
     if (dt > 0.05) dt = 0.05;
     for (clip = 0; clip < wbEditorClipCount; clip++)
     {
+        start = wbEditorClipStart[clip];
+        end = start + wbEditorClipLength[clip];
+        rate = wbEditorClipRate[clip];
+        asset = wbEditorDefaultClip[clip];
+        if (wbEditorStateRequested[clip] != 0)
+        {
+            start = wbEditorAltStart[clip];
+            end = start + wbEditorAltLength[clip];
+            rate = wbEditorAltRate[clip];
+            asset = wbEditorAlternateClip[clip];
+        }
+        if (wbEditorStateRequested[clip] != wbEditorStateActive[clip])
+        {
+            current = wbEditorClipCurrent[clip];
+            LayerDelObject(1, &wbEditorPoseEntity[current]);
+            LayerAddObject(1, &wbEditorPoseEntity[start], 100);
+            wbEditorClipCurrent[clip] = start;
+            wbEditorStateActive[clip] = wbEditorStateRequested[clip];
+            wbEditorClipCarry[clip] = 0.0;
+            wbEditorClipBirth[clip] = 0;
+            Trace("WB_EDITOR_CLIP_STATE id=" + wbEditorClipId[clip] + " clip=" + asset);
+        }
         WBEditorPlaceNPC(clip, dt);
         // Start after the extension is ready, so frame zero can reach listeners.
         if (wbEditorClipBirth[clip] == 0)
         {
             wbEditorClipBirth[clip] = 1;
-            WBEditorEmitClipEvents(clip, 0);
+            WBEditorEmitClipEvents(clip, start, 0);
         }
         wbEditorClipCarry[clip] = wbEditorClipCarry[clip] + dt;
-        while (wbEditorClipCarry[clip] >= wbEditorClipRate[clip])
+        while (wbEditorClipCarry[clip] >= rate)
         {
-            wbEditorClipCarry[clip] = wbEditorClipCarry[clip] - wbEditorClipRate[clip];
+            wbEditorClipCarry[clip] = wbEditorClipCarry[clip] - rate;
             current = wbEditorClipCurrent[clip];
             nextPose = current + 1;
-            end = wbEditorClipStart[clip] + wbEditorClipLength[clip];
-            if (nextPose >= end) nextPose = wbEditorClipStart[clip];
+            if (nextPose >= end) nextPose = start;
             LayerDelObject(1, &wbEditorPoseEntity[current]);
             LayerAddObject(1, &wbEditorPoseEntity[nextPose], 100);
             wbEditorClipCurrent[clip] = nextPose;
             // Newly selected GM pose follows the same world patrol transform.
             WBEditorPlaceNPC(clip, 0.0);
-            WBEditorEmitClipEvents(clip, nextPose - wbEditorClipStart[clip]);
+            WBEditorEmitClipEvents(clip, nextPose, nextPose - start);
             if (wbEditorClipTraced[clip] == 0)
             {
                 wbEditorClipTraced[clip] = 1;

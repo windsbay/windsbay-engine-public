@@ -8,6 +8,7 @@ from scene_bindings import binding_path, build_bindings, descriptors
 from scene_triggers import OBSERVER_PATH, TRIGGER_PATH, read_scene_triggers, read_trigger_observer
 from scene_actions import ACTION_PATH, read_scene_actions
 from scene_audio import AUDIO_PATH, read_scene_audio
+from scene_clip_transitions import TRANSITION_PATH, resolve_transitions
 from npc_scene_actions import NPC_ACTION_PATH, read_npc_actions, require_action_budget
 from scene_lighting import LIGHTING_PATH, read_lighting
 from scene_camera import CAMERA_PATH, read_start_camera, runtime_camera_scripts
@@ -111,6 +112,11 @@ def scene_preflight(project):
                     require_action_budget(trigger_actions, read_npc_actions(project.root, project.objects))
                 except (OSError, ValueError, KeyError, TypeError) as error:
                     issue(None, NPC_ACTION_PATH, str(error))
+        try:
+            transitions = resolve_transitions(project.root,project.objects)
+        except (OSError, ValueError, KeyError, TypeError) as error:
+            issue(None, TRANSITION_PATH, str(error))
+            transitions = {}
         for obj in project.objects:
             models = [obj.model]
             bound = [binding_path(kind, value) for kind, value in
@@ -127,6 +133,8 @@ def scene_preflight(project):
                     issue(obj.id, ", ".join(bound), str(error))
                 else:
                     models.extend(frames)
+            if obj.id in transitions:
+                models.extend(descriptors(project.root,transitions[obj.id][1])[1])
             for relative, error in dict.fromkeys(
                 pair for model in dict.fromkeys(models) for pair in check_model(f"resource/models/{model}.gm")
             ):

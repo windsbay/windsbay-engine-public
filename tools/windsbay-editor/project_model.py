@@ -770,6 +770,7 @@ class Project:
     def object_script(self, bindings=None, aliases=None, triggers=None, actions=None, *, describe=None, staged_root=None):
         from scene_actions import SCENE_ACTION_RUNTIME, read_scene_actions, scene_action_calls
         from scene_audio import AUDIO_RUNTIME, audio_script_calls, read_scene_audio
+        from scene_clip_transitions import read_rows as animation_transition_rows
         from npc_scene_actions import read_npc_actions
         from scene_triggers import TRIGGER_RUNTIME, read_scene_triggers, read_trigger_observer, trigger_script_calls
 
@@ -808,6 +809,8 @@ class Project:
         if audio_cues:
             helper.append(AUDIO_RUNTIME)
             calls.extend(audio_script_calls(audio_cues))
+        if animation_transition_rows(native_root):
+            calls.append('    SetEventHandler("WindsBayEditorTrigger", "WBEditorReadClipTransition", 0);')
         if clips:
             calls.append('    SetEventHandler("frame", "WBEditorTickClips", 0);')
         if any(item.scale != 1.0 for item in self.objects):
@@ -848,6 +851,7 @@ class Project:
             from scene_triggers import read_scene_triggers
             from scene_actions import read_scene_actions
             from scene_audio import audio_dependencies, read_scene_audio
+            from scene_clip_transitions import resolve_transitions
             from scene_lighting import apply_staged_lighting
             from scene_camera import apply_staged_start_camera
 
@@ -860,8 +864,10 @@ class Project:
             # shared per-pass resolver avoids repeated material/clip checks but
             # keeps independent per-object animation/event budgets and emission.
             describe = staged_descriptions(destination)
-            aliases = selected_aliases(destination, destination, self.objects, describe=describe)
-            bindings = build_bindings(destination, self.objects, aliases, describe=describe)
+            transitions = resolve_transitions(destination, self.objects, describe=describe)
+            placements = [*self.objects, *(item for _, item in transitions.values())]
+            aliases = selected_aliases(destination, destination, placements, describe=describe)
+            bindings = build_bindings(destination, self.objects, aliases, describe=describe, transitions=transitions)
             (destination / SCENE).write_bytes(json_bytes(self.scene_data()))
             program = destination / "program"
             triggers = read_scene_triggers(destination)

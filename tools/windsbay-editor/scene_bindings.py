@@ -212,20 +212,31 @@ def staged_descriptions(root):
     return describe
 
 
-def build_bindings(root, objects, aliases=None, *, describe=None):
+def build_bindings(root, objects, aliases=None, *, describe=None, transitions=None):
     from project_model import ProjectError
 
+    from scene_clip_transitions import resolve_transitions, TRANSITION_PATH
+
     aliases = aliases or {}
+    describe = describe or (lambda item: descriptors(root,item))
+    if transitions is None:
+        transitions = resolve_transitions(root,objects,describe=describe)
     calls = {}
-    required = set()
+    required = {TRANSITION_PATH} if transitions else set()
     frame_count = 0
     event_count = 0
     for item in objects:
         if not (item.material or item.clip):
             continue
-        technique, frames, fps, events, npc, dependencies = (describe(item) if describe else descriptors(root, item))
-        frame_count += len(frames)
-        event_count += len(events)
+        technique, frames, fps, events, npc, dependencies = describe(item)
+        alternate = transitions.get(item.id)
+        alt_frames, alt_events = (), ()
+        if alternate:
+            zone, alt = alternate
+            _, alt_frames, alt_fps, alt_events, _, alt_dependencies = describe(alt)
+            required.update(alt_dependencies)
+        frame_count += len(frames) + len(alt_frames)
+        event_count += len(events) + len(alt_events)
         if event_count > _MAX_SCENE_EVENTS:
             raise ProjectError(f"Сцена поддерживает до {_MAX_SCENE_EVENTS} событий клипов")
         if frame_count > _MAX_FRAMES:
@@ -258,6 +269,14 @@ def build_bindings(root, objects, aliases=None, *, describe=None):
                     f'{heading:.8f}, {seconds:.8f}, {radius:.8f}, "{cue}") == 0) return 0;')
             for frame, name in events:
                 operations.append(f'    if (WBEditorAddClipEvent({frame}, "{name}") == 0) return 0;')
+            if alternate:
+                operations.append(f'    WBEditorBeginAlternate("{zone}", "{alt.clip}", {alt_fps});')
+                for frame in alt_frames:
+                    model = aliases.get((item.material, frame), frame)
+                    operations.append(
+                        f'    if (WBEditorAddClipFrame("{model}", "{technique}", {x}, {y}, {z}, {yaw}, {scale}) == 0) return 0;')
+                for frame, name in alt_events:
+                    operations.append(f'    if (WBEditorAddClipEvent({frame}, "{name}") == 0) return 0;')
         calls[item.id] = operations
     return calls, required, frame_count > 0
 
