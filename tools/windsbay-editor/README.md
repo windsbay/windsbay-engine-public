@@ -214,3 +214,5 @@ For scaling, run python -B ./editor/editor.py scale-group './my-quay' bench '@pa
 describe-selection reports the current transform and resource bindings in saved member order. Missing IDs stay in the report (ready=false); nothing is written or launched.
 
 Переименование сохраняет ID и их порядок, но требует свободного нового имени. После него в командах используется только новое @имя. Набор с устаревшими ID можно переименовать или удалить; отсутствующие ID при этом не исправляются и не удаляются из сцены. Удаление последнего набора оставляет пустой авторский файл. Команды атомарно обновляют только windsbay.selections.json, не меняя сцены, ресурсов или сохранённых игровых данных.
+
+New runnable ZIPs from build/export audit all four bundled x64 PE files for ordinary and delayed Direct3D 8/9 imports before publication. The runtime EXE must import Direct3D 11. The archived bytes must match the audit; legacy archives remain readable.

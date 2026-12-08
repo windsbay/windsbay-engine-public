@@ -179,10 +179,15 @@ def export_project(project: Path, release: Path, launcher: Path, destination: Pa
             "To edit the restored scene, first copy project to a separate directory and pass "
             "that directory to -ProjectDirectory. The bundled project stays pinned.\n"
         ).encode("utf-8")
+    runtime_audits = {}
     for name in _RUNTIME_FILES:
         binary = release / name
         _plain_path(binary)
-        entries[f"Release/{name}"] = binary
+        key=f"Release/{name}"
+        if guarded:
+            from runtime_imports import audit_runtime_member
+            runtime_audits[key]=audit_runtime_member(binary,engine=name=="engine.exe")
+        entries[key] = binary
     license_file = release.parent / "LICENSE.txt"
     if os.path.lexists(license_file):
         _plain_path(license_file)
@@ -218,6 +223,9 @@ def export_project(project: Path, release: Path, launcher: Path, destination: Pa
         else:
             digest, size = hashlib.sha256(source).hexdigest(), len(source)
         payload[name] = {"sha256": digest, "size": size}
+        audit=runtime_audits.get(name)
+        if audit is not None and (digest,size)!=(audit["sha256"],audit["size"]):
+            raise ValueError(f"Runtime changed after PE import audit: {name}")
     metadata = json.dumps({"schemaVersion": 1, "files": payload}, ensure_ascii=False, indent=2) + "\n"
     entries["export-manifest.json"] = metadata.encode("utf-8")
     sums = "".join(f"{info['sha256']}  {name}\n" for name, info in payload.items())
