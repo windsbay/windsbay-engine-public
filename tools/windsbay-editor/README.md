@@ -263,3 +263,28 @@ subject; overlaps are independent; initially inside counts as enter.
 Once mode emits a single enter, with no exit. An extension decides who to
 sample and what actions a cue performs. There is no automatic player hookup,
 collision, swept crossing detection, or persistent one-shot state.
+
+
+## Native trigger actions: timed scene object motion
+
+Bind an authored zone edge to a pose on an existing unanimated object.
+Example: a door moves on entry and returns on exit.
+
+    python -B ./editor/editor.py configure-scene-action ./my-quay dock-door enter quay-gate --position 1 0 2 --yaw 90 --scale 1 --seconds 0.6
+    python -B ./editor/editor.py configure-scene-action ./my-quay dock-door exit quay-gate --position 0 0 2 --yaw 0 --scale 1 --seconds 0.6
+    python -B ./editor/editor.py list-scene-actions ./my-quay
+
+Actions live separately in resource/triggers/windsbay.actions.json. Use
+--replace-existing to replace the same zone/edge/object combination.
+Up to 32 actions can be authored; a trigger edge can affect several
+different objects. Positions and yaw are world coordinates/degrees.
+Movement lasts 0.1–60 s, interpolates from the current pose and takes the
+shortest turn. An action arriving mid-motion overrides its previous
+destination, not its current pose. If overlapping zones affect the same
+object in one sample, the last dispatched action wins. Once-only zones
+cannot have exit actions. check-scene reports missing/animated targets.
+
+This drives the native render object's transform for props and scenery;
+it does not animate skeletons, generate collision, connect a player
+controller, or persist the moved pose across loads. The initial placed
+scene and its models are not modified by authoring these actions.

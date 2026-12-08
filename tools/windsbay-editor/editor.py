@@ -229,6 +229,18 @@ def main(argv=None):
     trigger.add_argument("--replace-existing", action="store_true")
     zones = sub.add_parser("list-triggers", help="List authored trigger zones without editing the project")
     zones.add_argument("project", type=Path)
+    action = sub.add_parser("configure-scene-action", help="Move a native scene object when a trigger changes")
+    action.add_argument("project", type=Path)
+    action.add_argument("trigger")
+    action.add_argument("phase", choices=("enter","exit"))
+    action.add_argument("object")
+    action.add_argument("--position", type=float, nargs=3, required=True, metavar=("X","Y","Z"))
+    action.add_argument("--yaw", type=float, required=True)
+    action.add_argument("--scale", type=float, required=True)
+    action.add_argument("--seconds", type=float, required=True)
+    action.add_argument("--replace-existing", action="store_true")
+    actions = sub.add_parser("list-scene-actions", help="List authored trigger actions")
+    actions.add_argument("project", type=Path)
     extension = sub.add_parser("install-extension")
     extension.add_argument("project", type=Path)
     extension.add_argument("source", type=Path)
@@ -472,6 +484,16 @@ def main(argv=None):
                 from scene_triggers import read_scene_triggers
                 project.require_editable()
                 result = {"zones":read_scene_triggers(project.root)}
+            elif command == "configure-scene-action":
+                from scene_actions import configure_scene_action
+                result = configure_scene_action(project,dict(trigger=options.trigger,phase=options.phase,
+                    object=options.object,position=options.position,yawDegrees=options.yaw,scale=options.scale,
+                    seconds=options.seconds),options.replace_existing)
+            elif command == "list-scene-actions":
+                from scene_actions import read_scene_actions
+                from scene_triggers import read_scene_triggers
+                project.require_editable()
+                result = {"actions":read_scene_actions(project.root,read_scene_triggers(project.root),project.objects)}
             elif command == "install-extension":
                 project.install_extension(options.source)
                 result = project.extension

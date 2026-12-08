@@ -767,7 +767,8 @@ class Project:
             "resources": list(self.resources), "extension": self.extension,
         }
 
-    def object_script(self, bindings=None, aliases=None, triggers=None):
+    def object_script(self, bindings=None, aliases=None, triggers=None, actions=None):
+        from scene_actions import SCENE_ACTION_RUNTIME, read_scene_actions, scene_action_calls
         from scene_triggers import TRIGGER_RUNTIME, read_scene_triggers, trigger_script_calls
 
         def number(value):
@@ -779,10 +780,14 @@ class Project:
         bound_calls, _, clips = bindings
         if triggers is None:
             triggers = read_scene_triggers(self.root)
+        if actions is None:
+            actions = read_scene_actions(self.root,triggers,self.objects)
         calls = list(trigger_script_calls(triggers))
         helper = ['#include "scene_bindings.c"', ""] if bound_calls else []
         if triggers:
             helper.append(TRIGGER_RUNTIME)
+        if actions:
+            helper.append(SCENE_ACTION_RUNTIME)
         for item in self.objects:
             operation = "EditorSpawn"
             model = aliases.get((item.material, item.model), item.model)
@@ -793,6 +798,7 @@ class Project:
                 arguments += f", {number(item.scale)}"
             calls.append(f"    if ({operation}({arguments}) == 0) return 0;")
             calls.extend(bound_calls.get(item.id, ()))
+        calls.extend(scene_action_calls(actions,self.objects))
         if clips:
             calls.append('    SetEventHandler("frame", "WBEditorTickClips", 0);')
         if any(item.scale != 1.0 for item in self.objects):
@@ -830,6 +836,7 @@ class Project:
             from resource_index import gm_info
             from scene_bindings import staged_descriptions
             from scene_triggers import read_scene_triggers
+            from scene_actions import read_scene_actions
 
             # All quality variants and source assets stay intact; only the
             # isolated output adds GM texture aliases to its launch script.
@@ -842,8 +849,9 @@ class Project:
             (destination / SCENE).write_bytes(json_bytes(self.scene_data()))
             program = destination / "program"
             triggers = read_scene_triggers(destination)
+            actions = read_scene_actions(destination,triggers,self.objects)
             (program / "editor_objects.c").write_text(
-                self.object_script(bindings, aliases, triggers), encoding="ascii", newline="\n")
+                self.object_script(bindings,aliases,triggers,actions), encoding="ascii", newline="\n")
             if bindings[0]:
                 materialize_runtime(program)
             extension_code = "void WindsBayExtensionReady() {}\n"

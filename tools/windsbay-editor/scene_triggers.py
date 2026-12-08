@@ -67,7 +67,11 @@ def configure_trigger(project, row, replace_existing=False):
             raise ProjectError(f"At most {MAX_TRIGGERS} trigger zones are supported.")
         path.parent.mkdir(exist_ok=True)
         require_plain(path.parent,directory=True)
-        content = json_bytes(dict(triggerSchemaVersion=1,zones=[zones[key] for key in sorted(zones)]))
+        ordered = [zones[key] for key in sorted(zones)]
+        # A once-only replacement cannot orphan an existing exit action.
+        from scene_actions import read_scene_actions
+        read_scene_actions(project.root,ordered,project.objects)
+        content = json_bytes(dict(triggerSchemaVersion=1,zones=ordered))
         if not had_descriptor or path.read_bytes()!=content:
             replace_bytes(path,content,exclusive=not had_descriptor)
     return dict(resource=TRIGGER_PATH,zone=zone)
