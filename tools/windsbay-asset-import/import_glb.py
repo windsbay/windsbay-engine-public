@@ -101,6 +101,12 @@ def static_primitives(document):
     return mesh["primitives"]
 
 
+def triangle_has_area(a, b, c):
+    ux, uy, uz = (q - p for p, q in zip(a, b))
+    vx, vy, vz = (q - p for p, q in zip(a, c))
+    return any((uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx))
+
+
 def decode_primitive(document, data, primitive, color):
     require(primitive.get("mode", 4) == 4 and not primitive.get("targets"), "Expected static triangles")
     attributes = primitive["attributes"]
@@ -118,9 +124,14 @@ def decode_primitive(document, data, primitive, color):
                                          {5121: "B", 5123: "H", 5125: "I"})]
                if "indices" in primitive else list(range(count)))
     require(len(indices) % 3 == 0 and all(index < count for index in indices), "Invalid triangle indices")
+    triangle_indices = list(zip(indices[::3], indices[1::3], indices[2::3], strict=True))
+    # Do not silently publish an entirely invisible model. Preserve mixed
+    # meshes exactly (including harmless zero-area faces), with no size cutoff.
+    require(any(triangle_has_area(positions[a], positions[b], positions[c])
+                for a, b, c in triangle_indices), "No non-degenerate triangles; check collapsed faces in the source mesh")
     vertices = [(-x, y, z, -nx, ny, nz, color, *uv)
                 for (x, y, z), (nx, ny, nz), uv in zip(positions, normals, uvs, strict=True)]
-    triangles = [(a, c, b) for a, b, c in zip(indices[::3], indices[1::3], indices[2::3], strict=True)]
+    triangles = [(a, c, b) for a, b, c in triangle_indices]
     return vertices, triangles
 
 
