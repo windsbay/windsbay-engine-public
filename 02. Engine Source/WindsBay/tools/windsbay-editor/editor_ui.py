@@ -18,7 +18,8 @@ from project_model import (MAX_SCALE, MAX_SCENE_OBJECTS, MIN_SCALE, Project, Pro
 from reimport_resource import reimport
 from resource_browser import ResourceBrowser
 from resource_index import gm_info
-from scene_groups import GroupRow, make_group, place_group, place_group_series, relative_path, update_group
+from scene_groups import (GroupRow, make_group, place_group, place_group_series,
+                          relative_path, restore_group_update, update_group)
 from runtime_viewport import RuntimeViewport
 from resource_usage import asset_usage, binding_location
 from scene_bindings import binding_path, build_bindings, descriptors
@@ -646,7 +647,9 @@ class EditorWindow:
                                                 on_reimport=self.reimport_resource, on_import=self.choose_import_glb,
                                                 on_place_group=self.choose_place_group,
                                                 on_find_uses=self.find_resource_uses,
-                                                on_update_group=self.choose_update_group)
+                                                on_update_group=self.choose_update_group,
+                                                on_restore_group=self.choose_restore_group,
+                                                can_restore_group=self.can_restore_group)
         self.resource_browser.pack(fill="both", expand=True)
         self.button(assets, "Проверить сцену", self.choose_check_scene).pack(fill="x", pady=(1, 4))
 
@@ -1125,11 +1128,42 @@ class EditorWindow:
         if self.current() is not project:
             raise ProjectError("Открыт другой проект. Повторите в исходном проекте.")
         result = update_group(project, record.asset_id, dialog.result,
-                              expected_plan_sha256=plan["planSHA256"])
+                              expected_plan_sha256=plan["planSHA256"], keep_receipt=True)
+        # One template revision kept in memory, separate from scene Undo.
+        self.last_group_update = (project, result.pop("receipt"))
         self.resource_browser.refresh_selected(result["path"])
         self.resource_browser.select(result["path"])
         self.status.set(f"Шаблон {record.asset_id} обновлён. Уже размещённые копии не изменились.")
         return result
+
+    def can_restore_group(self, record):
+        current = getattr(self, "last_group_update", None)
+        if not current or not record:
+            return False
+        project, receipt = current
+        return (project is self.project and project.editable and record.kind == "group"
+                and record.relative_path == relative_path(receipt.name)
+                and record.sha256 == receipt.written_sha256)
+
+    def choose_restore_group(self, record):
+        if not self.can_restore_group(record):
+            raise ProjectError("Для этого шаблона нет предыдущей версии в текущем сеансе.")
+        if self.runtime_viewport.busy:
+            raise ProjectError("Дождитесь окончания построения 3D-кадра.")
+        pending = self.last_group_update
+        project, receipt = pending
+        if not messagebox.askyesno("Вернуть прошлый шаблон",
+                f"Вернуть шаблон {receipt.name} к состоянию до последнего обновления? "
+                "Сцена и уже размещённые копии не изменятся.", parent=self.root):
+            return None
+        if self.last_group_update is not pending or self.project is not project:
+            raise ProjectError("Шаблон или проект изменился. Повторите проверку.")
+        path = restore_group_update(project, receipt)
+        self.last_group_update = None
+        self.resource_browser.refresh_selected(path)
+        self.resource_browser.select(path)
+        self.status.set(f"Прошлая версия шаблона {receipt.name} восстановлена.")
+        return path
 
     def choose_place_group(self, record):
         project = self.current()

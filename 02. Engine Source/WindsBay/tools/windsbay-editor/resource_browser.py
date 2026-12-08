@@ -25,13 +25,16 @@ GROUPS = {
 
 class ResourceBrowser(ttk.Frame):
     def __init__(self, parent, on_drop=None, on_assign=None, on_reimport=None, on_import=None,
-                 on_place_group=None, on_find_uses=None, on_update_group=None):
+                 on_place_group=None, on_find_uses=None, on_update_group=None,
+                 on_restore_group=None, can_restore_group=None):
         super().__init__(parent, padding=(5, 6))
         self.on_drop = on_drop
         self.on_assign = on_assign
         self.on_reimport = on_reimport
         self.on_place_group = on_place_group
         self.on_update_group = on_update_group
+        self.on_restore_group = on_restore_group
+        self.can_restore_group = can_restore_group
         self.on_find_uses = on_find_uses
         self.group_editable = False
         self.index = None
@@ -97,6 +100,11 @@ class ResourceBrowser(ttk.Frame):
             self.update_group_button = ttk.Button(self.group_panel, text='Обновить из сцены',
                                                   command=self.request_update_group)
             self.update_group_button.pack(fill='x', pady=(3, 0))
+        self.restore_group_button = None
+        if on_restore_group is not None:
+            self.restore_group_button = ttk.Button(self.group_panel, text='Вернуть прошлый шаблон',
+                                                   command=self.request_restore_group)
+            self.restore_group_button.pack(fill='x', pady=(3, 0))
         controls = ttk.Frame(self)
         self.preview_controls = controls
         controls.pack(fill='x', pady=(5, 0))
@@ -236,6 +244,10 @@ class ResourceBrowser(ttk.Frame):
         if self.can_update_group(self.selected):
             return self.call(self.on_update_group, self.selected)
 
+    def request_restore_group(self):
+        if self.group_editable and self.can_restore_group and self.can_restore_group(self.selected):
+            return self.call(self.on_restore_group, self.selected)
+
     def can_reimport(self, record):
         return (self.on_reimport is not None and record is not None and
                 record.kind in {'model', 'gltf', 'texture'} and record.relative_path.startswith('resource/'))
@@ -276,6 +288,9 @@ class ResourceBrowser(ttk.Frame):
         self.place_group_button.configure(state='normal' if self.can_place_group(record) else 'disabled')
         if getattr(self, "update_group_button", None) is not None:
             self.update_group_button.configure(state='normal' if self.can_update_group(record) else 'disabled')
+        if getattr(self, "restore_group_button", None) is not None:
+            can_restore = self.group_editable and self.can_restore_group and self.can_restore_group(record)
+            self.restore_group_button.configure(state='normal' if can_restore else 'disabled')
         self.group_members.set('')
         self.group_members.configure(values=())
         self.group_detail.configure(text='')
