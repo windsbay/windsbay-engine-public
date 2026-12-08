@@ -8,6 +8,7 @@ from scene_bindings import binding_path, build_bindings, descriptors
 from scene_triggers import OBSERVER_PATH, TRIGGER_PATH, read_scene_triggers, read_trigger_observer
 from scene_actions import ACTION_PATH, read_scene_actions
 from scene_lighting import LIGHTING_PATH, read_lighting
+from scene_camera import CAMERA_PATH, read_start_camera, runtime_camera_scripts
 
 
 def scene_preflight(project):
@@ -76,6 +77,12 @@ def scene_preflight(project):
     # Read only assets referenced by the live scene, including baked clip frames.
     # An unused, incomplete authoring template does not invalidate this scene.
     if project.editable:
+        try:
+            camera = read_start_camera(project.root)
+            if camera is not None:
+                runtime_camera_scripts(project.root, camera)
+        except (OSError, ValueError, KeyError, TypeError) as error:
+            issue(None, CAMERA_PATH, str(error))
         try:
             read_lighting(project.root)
         except (OSError, ValueError, KeyError, TypeError) as error:

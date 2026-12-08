@@ -839,8 +839,10 @@ class Project:
             from scene_triggers import read_scene_triggers
             from scene_actions import read_scene_actions
             from scene_lighting import apply_staged_lighting
+            from scene_camera import apply_staged_start_camera
 
             apply_staged_lighting(destination)
+            apply_staged_start_camera(destination)
 
             # All quality variants and source assets stay intact; only the
             # isolated output adds GM texture aliases to its launch script.

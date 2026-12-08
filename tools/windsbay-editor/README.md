@@ -317,3 +317,17 @@ supports legacy, day, dusk, day-low, overcast and coastal-day. Legacy disallows
 extra features; harbor shore requires harbor water. These settings configure the
 existing renderer; they are not a time-of-day simulation or a new water model,
 and water features do not add water geometry to a dry scene.
+
+### Native start camera
+
+Use the editor Camera menu to save the shown D3D11 view as the scene's starting
+view or bring it back into the viewport. The same view is used on normal and
+diagnostic start, including a restored export. CLI equivalents:
+    python editor.py configure-start-camera PROJECT --position -4.25 4.35 5.2 --pitch 23.5 --yaw 150 --distance 5
+    python editor.py show-start-camera PROJECT
+
+Angles are degrees; the optional distance is the editor orbit radius, not a
+runtime interaction range. Existing default behavior stays unchanged until a
+camera is authored. The editor saves only the camera descriptor. Stock runtime
+preview uses the chosen yaw for movement and interaction; custom camera scripts
+that do not match known supported anchors are rejected, never modified.

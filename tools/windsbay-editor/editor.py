@@ -230,6 +230,14 @@ def main(argv=None):
     zones = sub.add_parser("list-triggers", help="List authored trigger zones without editing the project")
     zones.add_argument("project", type=Path)
     from scene_lighting import PROFILES
+    camera = sub.add_parser("configure-start-camera", help="Author the native scene's initial view")
+    camera.add_argument("project", type=Path)
+    camera.add_argument("--position", type=float, nargs=3, required=True, metavar=("X", "Y", "Z"))
+    camera.add_argument("--pitch", type=float, required=True)
+    camera.add_argument("--yaw", type=float, required=True)
+    camera.add_argument("--distance", type=float, default=5.0)
+    show = sub.add_parser("show-start-camera", help="Read the native scene's initial view")
+    show.add_argument("project", type=Path)
     lighting = sub.add_parser("configure-lighting", help="Author native D3D11 environment lighting")
     lighting.add_argument("project", type=Path)
     lighting.add_argument("profile", choices=PROFILES)
@@ -500,6 +508,14 @@ def main(argv=None):
                 project.require_editable()
                 mode, npc, _ = read_trigger_observer(project.root, project.objects)
                 result = {"zones":read_scene_triggers(project.root), "observer":{"mode":mode, "npc":npc}}
+            elif command == "configure-start-camera":
+                from scene_camera import configure_start_camera
+                result = configure_start_camera(project, dict(position=options.position,
+                    pitchDegrees=options.pitch, yawDegrees=options.yaw, distance=options.distance))
+            elif command == "show-start-camera":
+                from scene_camera import read_start_camera
+                project.require_editable()
+                result = {"authored":read_start_camera(project.root)}
             elif command == "configure-lighting":
                 from scene_lighting import configure_lighting
                 result = configure_lighting(project, options.profile, sunShadows=options.sun_shadows,

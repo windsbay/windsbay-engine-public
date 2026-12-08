@@ -806,6 +806,14 @@ class EditorWindow:
         godot_button.configure(menu=godot_menu)
         godot_button.pack(side="left")
         self.button(tools, "\u0421\u0432\u0435\u0442\u2026", self.choose_lighting).pack(side="left", padx=(6, 0))
+        camera_button = ttk.Menubutton(tools, text="\u041a\u0430\u043c\u0435\u0440\u0430")
+        camera_menu = tk.Menu(camera_button, tearoff=False)
+        camera_menu.add_command(label="\u0421\u043e\u0445\u0440\u0430\u043d\u0438\u0442\u044c \u0442\u0435\u043a\u0443\u0449\u0438\u0439 \u0440\u0430\u043a\u0443\u0440\u0441 \u043a\u0430\u043a \u0441\u0442\u0430\u0440\u0442\u043e\u0432\u044b\u0439",
+                                command=lambda: self.invoke(self.save_start_camera))
+        camera_menu.add_command(label="\u041e\u0442\u043a\u0440\u044b\u0442\u044c \u0441\u0442\u0430\u0440\u0442\u043e\u0432\u044b\u0439 \u0440\u0430\u043a\u0443\u0440\u0441",
+                                command=lambda: self.invoke(self.restore_start_camera))
+        camera_button.configure(menu=camera_menu)
+        camera_button.pack(side="left", padx=(6, 0))
 
         body = ttk.Frame(self.root, padding=(17, 0, 17, 0))
         body.pack(fill="both", expand=True)
@@ -1041,6 +1049,40 @@ class EditorWindow:
         path = filedialog.askdirectory(parent=self.root, title="Папка с windsbay.project.json")
         if path and self.ask_dirty():
             self.open_project(path)
+
+    def save_start_camera(self):
+        from scene_camera import configure_start_camera
+        project = self.current()
+        viewport = self.runtime_viewport
+        if not viewport.active or viewport.busy or viewport.image is None or viewport.scene_key != viewport.key():
+            raise ProjectError("\u0421\u043d\u0430\u0447\u0430\u043b\u0430 \u043f\u043e\u043b\u0443\u0447\u0438\u0442\u0435 \u0430\u043a\u0442\u0443\u0430\u043b\u044c\u043d\u044b\u0439 \u043a\u0430\u0434\u0440 D3D11.")
+        camera = viewport.frame_camera
+        # The shown frame, not pending pointer or wheel state, becomes the scene camera.
+        configure_start_camera(project, dict(position=[camera.x, camera.y, camera.z],
+            pitchDegrees=math.degrees(camera.pitch), yawDegrees=math.degrees(math.remainder(camera.yaw, math.tau)),
+            distance=camera.distance))
+        self.status.set("\u0421\u0442\u0430\u0440\u0442\u043e\u0432\u044b\u0439 \u0440\u0430\u043a\u0443\u0440\u0441 \u0441\u043e\u0445\u0440\u0430\u043d\u0451\u043d.")
+
+    def restore_start_camera(self):
+        from scene_camera import read_start_camera
+        from runtime_viewport import ViewCamera
+        project = self.current()
+        project.require_editable()
+        viewport = self.runtime_viewport
+        if viewport.busy:
+            raise ProjectError("\u0414\u043e\u0436\u0434\u0438\u0442\u0435\u0441\u044c \u043a\u0430\u0434\u0440\u0430 D3D11.")
+        data = read_start_camera(project.root)
+        prior = viewport.camera
+        viewport.camera = ViewCamera(*data["position"], math.radians(data["pitchDegrees"]),
+                                     math.radians(data["yawDegrees"]), data["distance"]) if data else ViewCamera()
+        try:
+            if viewport.active:
+                viewport.refresh()
+            else:
+                viewport.activate(reuse=False)
+        except Exception:
+            viewport.camera = prior
+            raise
 
     def choose_lighting(self):
         from scene_lighting import PROFILES, configure_lighting, read_lighting
