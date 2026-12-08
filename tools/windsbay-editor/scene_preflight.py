@@ -1,6 +1,7 @@
 """Read-only preflight for scene-referenced resources, before packaging."""
 import struct
 
+from dds_validation import dds_file_info
 from project_model import ProjectError, require_plain, validate_resource
 from resource_index import gm_info
 from scene_bindings import binding_path, build_bindings, descriptors
@@ -10,6 +11,7 @@ def scene_preflight(project):
     issues = []
     checked_paths = {}
     checked_models = {}
+    checked_textures = {}
 
     def plain(relative):
         if relative not in checked_paths:
@@ -30,6 +32,19 @@ def scene_preflight(project):
     def issue(owner, path, detail):
         issues.append({"object": owner, "resource": path, "detail": detail})
 
+    def check_texture(relative):
+        if relative not in checked_textures:
+            error = plain(relative)
+            # GM files can share a texture. Check the same DDS payload contract
+            # as import, once per scene check; leave other formats alone.
+            if not error and relative.casefold().endswith(".dds"):
+                try:
+                    dds_file_info(project.root / relative)
+                except (OSError, ValueError, struct.error) as failure:
+                    error = str(failure)
+            checked_textures[relative] = error
+        return checked_textures[relative]
+
     def check_model(relative):
         if relative not in checked_models:
             error = plain(relative)
@@ -43,7 +58,7 @@ def scene_preflight(project):
                     findings.append((relative, str(error)))
                 else:
                     for texture in dict.fromkeys(textures):
-                        if error := plain(texture):
+                        if error := check_texture(texture):
                             findings.append((texture, error))
             checked_models[relative] = findings
         return checked_models[relative]
