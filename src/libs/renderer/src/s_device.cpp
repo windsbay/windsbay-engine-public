@@ -19,7 +19,6 @@
 
 #ifdef _WIN32
 #include "d3d11_geometry.hpp"
-#include "gpu_frame_timer.h"
 #include "hresult_diagnostic.hpp"
 #include "legacy_geometry_input.hpp"
 #include <corecrt_io.h>
@@ -1141,14 +1140,6 @@ bool DX9RENDER::InitDevice(bool windowed, HWND _hwnd, int32_t width, int32_t hei
 //################################################################################
 bool DX9RENDER::ReleaseDevice()
 {
-#ifdef _WIN32
-    if (gpuFrameTimer)
-    {
-        gpuFrameTimer->Finish("shutdown");
-        gpuFrameTimer.reset();
-    }
-#endif
-
     if (aniVBuffer)
         aniVBuffer->Release();
     aniVBuffer = nullptr;
@@ -1482,16 +1473,10 @@ bool DX9RENDER::DX9EndScene()
 
     if (d3d9 && CHECKD3DERR(EndScene()))
     {
-#ifdef _WIN32
-        if (gpuFrameTimer)
-            gpuFrameTimer->Finish("render_error");
-#endif
         return false;
     }
 
 #ifdef _WIN32
-    if (gpuFrameTimer)
-        gpuFrameTimer->End();
     if (diagnosticCaptureCountdown > 0 && --diagnosticCaptureCountdown == 0)
         bMakeShoot = true;
     if (d3d11Geometry)
@@ -2931,14 +2916,6 @@ void DX9RENDER::LostRender()
         return;
 
     spdlog::info("DirectX 9 device lost");
-#ifdef _WIN32
-    if (gpuFrameTimer)
-    {
-        gpuFrameTimer->Finish("device_lost");
-        gpuFrameTimer.reset();
-    }
-#endif
-
     InvokeEntitiesLostRender();
 #ifdef _WIN32
     effects_.release();
@@ -3197,10 +3174,6 @@ void DX9RENDER::RunStart()
         }
     }
 
-#ifdef _WIN32
-    if (gpuFrameTimer)
-        gpuFrameTimer->Begin();
-#endif
     bNeedCopyToScreen = true;
     //------------------------------------------
     if ((bPostProcessEnabled || bSeaEffect) && (!bPostProcessError))

@@ -23,10 +23,6 @@
 #define MAX_FONTS 256
 
 #ifdef _WIN32
-namespace storm
-{
-class GpuFrameTimer;
-}
 namespace windsbay::graphics
 {
 class GameGeometry;
@@ -407,7 +403,6 @@ class DX9RENDER : public VDX9RENDER
 
     D3DPRESENT_PARAMETERS d3dpp;
 #ifdef _WIN32
-    std::unique_ptr<storm::GpuFrameTimer> gpuFrameTimer;
     std::unique_ptr<windsbay::graphics::GameGeometry> d3d11Geometry;
     bool d3d11GeometryReported = false;
     std::unordered_map<uint32_t, uint32_t> nativeRenderStates;

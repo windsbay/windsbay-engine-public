@@ -12,6 +12,12 @@ STORM_SETUP(
 )
 
 if (WIN32)
+    # Apply after STORM_SETUP, which marks all collected .cpp files compilable.
+    # Keep the uninstantiated DX9 timer as reference source only; the
+    # gpu_timing_* settings now use D3D11 FrameTiming.
+    set_source_files_properties("${CMAKE_CURRENT_SOURCE_DIR}/src/gpu_frame_timer.cpp"
+        PROPERTIES HEADER_FILE_ONLY TRUE)
+
     # Legacy renderer-facing structs/FVF and inline math still need the DirectX
     # headers, not the Conan package's D3DX9/DxErr/DXGUID link interface.
     target_include_directories(renderer SYSTEM PUBLIC
