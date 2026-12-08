@@ -28,6 +28,15 @@ float wbEditorNPCSeconds[64];
 float wbEditorNPCPhase[64];
 float wbEditorNPCInteractionR2[64];
 string wbEditorNPCCue[64];
+// Each clip has a private slot of eight bounded route legs.
+int wbEditorNPCLegCount[64];
+int wbEditorNPCLegIndex[64];
+float wbEditorNPCLegElapsed[64];
+float wbEditorNPCLegX[512];
+float wbEditorNPCLegZ[512];
+float wbEditorNPCLegTravel[512];
+float wbEditorNPCLegHold[512];
+float wbEditorNPCLegYaw[512];
 
 void WBEditorUseMaterial(string entityId, string material, string technique)
 {
@@ -172,6 +181,72 @@ int WBEditorBindNPC(float x, float y, float z, float scale, float dx, float dz, 
     return 1;
 }
 
+int WBEditorAddNPCWaypoint(float x, float z, float travel, float hold, float yaw)
+{
+    int clip;
+    int slot;
+    clip = wbEditorClipCount - 1;
+    if (clip < 0 || wbEditorNPCEnabled[clip] == 0 || wbEditorNPCLegCount[clip] >= 8 ||
+        travel < 0.5 || hold < 0.0) return 0;
+    slot = clip * 8 + wbEditorNPCLegCount[clip];
+    wbEditorNPCLegX[slot] = x;
+    wbEditorNPCLegZ[slot] = z;
+    wbEditorNPCLegTravel[slot] = travel;
+    wbEditorNPCLegHold[slot] = hold;
+    wbEditorNPCLegYaw[slot] = yaw;
+    wbEditorNPCLegCount[clip]++;
+    return 1;
+}
+
+float WBEditorAdvanceNPCRoute(int clip, float elapsed)
+{
+    int leg;
+    int slot;
+    float current;
+    float travel;
+    float duration;
+    float ratio;
+    float startX;
+    float startZ;
+    leg = wbEditorNPCLegIndex[clip];
+    slot = clip * 8 + leg;
+    current = wbEditorNPCLegElapsed[clip] + elapsed;
+    travel = wbEditorNPCLegTravel[slot];
+    duration = travel + wbEditorNPCLegHold[slot];
+
+    // Report arrival exactly once, including when a leg has no dwell.
+    if (wbEditorNPCLegElapsed[clip] < travel && current >= travel)
+    {
+        wbEditorNPCX[clip] = wbEditorNPCBaseX[clip] + wbEditorNPCLegX[slot];
+        wbEditorNPCZ[clip] = wbEditorNPCBaseZ[clip] + wbEditorNPCLegZ[slot];
+        Event("WindsBayEditorNPCWaypoint", "sl", wbEditorClipId[clip], leg + 1);
+    }
+    // Tick dt is <= .05s and each travel is >= .5s; at most one
+    // completed leg per tick. Carry overflow to the next leg.
+    if (current >= duration)
+    {
+        current = current - duration;
+        leg++;
+        if (leg >= wbEditorNPCLegCount[clip]) leg = 0;
+        slot = clip * 8 + leg;
+        travel = wbEditorNPCLegTravel[slot];
+    }
+    wbEditorNPCLegIndex[clip] = leg;
+    wbEditorNPCLegElapsed[clip] = current;
+    startX = 0.0;
+    startZ = 0.0;
+    if (leg > 0)
+    {
+        startX = wbEditorNPCLegX[slot - 1];
+        startZ = wbEditorNPCLegZ[slot - 1];
+    }
+    ratio = current / travel;
+    if (ratio > 1.0) ratio = 1.0;
+    wbEditorNPCX[clip] = wbEditorNPCBaseX[clip] + startX + (wbEditorNPCLegX[slot] - startX) * ratio;
+    wbEditorNPCZ[clip] = wbEditorNPCBaseZ[clip] + startZ + (wbEditorNPCLegZ[slot] - startZ) * ratio;
+    return wbEditorNPCLegYaw[slot];
+}
+
 void WBEditorPlaceNPC(int clip, float elapsed)
 {
     float phase;
@@ -182,18 +257,25 @@ void WBEditorPlaceNPC(int clip, float elapsed)
     float scale;
     int slot;
     if (wbEditorNPCEnabled[clip] == 0) return;
-    phase = wbEditorNPCPhase[clip] + elapsed / wbEditorNPCSeconds[clip];
-    if (phase >= 2.0) phase = phase - 2.0;
-    wbEditorNPCPhase[clip] = phase;
-    ratio = phase;
-    yaw = wbEditorNPCAngle[clip];
-    if (phase >= 1.0)
+    if (wbEditorNPCLegCount[clip] > 0)
     {
-        ratio = 2.0 - phase;
-        yaw = yaw + 3.14159265;
+        yaw = WBEditorAdvanceNPCRoute(clip, elapsed);
     }
-    wbEditorNPCX[clip] = wbEditorNPCBaseX[clip] + wbEditorNPCOffsetX[clip] * ratio;
-    wbEditorNPCZ[clip] = wbEditorNPCBaseZ[clip] + wbEditorNPCOffsetZ[clip] * ratio;
+    else
+    {
+        phase = wbEditorNPCPhase[clip] + elapsed / wbEditorNPCSeconds[clip];
+        if (phase >= 2.0) phase = phase - 2.0;
+        wbEditorNPCPhase[clip] = phase;
+        ratio = phase;
+        yaw = wbEditorNPCAngle[clip];
+        if (phase >= 1.0)
+        {
+            ratio = 2.0 - phase;
+            yaw = yaw + 3.14159265;
+        }
+        wbEditorNPCX[clip] = wbEditorNPCBaseX[clip] + wbEditorNPCOffsetX[clip] * ratio;
+        wbEditorNPCZ[clip] = wbEditorNPCBaseZ[clip] + wbEditorNPCOffsetZ[clip] * ratio;
+    }
     scale = wbEditorNPCScale[clip];
     c = cos(yaw) * scale;
     s = sin(yaw) * scale;

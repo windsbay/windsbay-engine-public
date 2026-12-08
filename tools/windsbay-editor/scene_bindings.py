@@ -3,6 +3,7 @@
 import math
 from pathlib import Path
 import re
+from typing import NamedTuple
 
 
 _TECHNIQUE = re.compile(r"[A-Za-z][A-Za-z0-9_]{0,47}")
@@ -54,19 +55,54 @@ def clip_events(data, frame_count):
     return tuple(sorted(result, key=lambda row: row[0]))
 
 
+class NpcWaypointRoute(NamedTuple):
+    waypoints: tuple
+    radius: float
+    cue: str
+
+
+def npc_number(value, lower, upper):
+    return type(value) in (float, int) and lower <= value <= upper
+
+
+def parse_waypoint_route(data):
+    from project_model import ProjectError
+
+    rows, radius, cue = (data[key] for key in ("waypoints", "radius", "cue"))
+    if (not isinstance(rows,list) or not 2 <= len(rows) <= 8 or not npc_number(radius,.2,5) or
+            not isinstance(cue,str) or not _EVENT_ID.fullmatch(cue)):
+        raise ProjectError("Патруль NPC: нужно 2–8 точек, радиус 0,2–5 и корректный ID события.")
+    waypoints = []
+    previous = (0,0)
+    for i, row in enumerate(rows,1):
+        if not isinstance(row,list) or len(row)!=4:
+            raise ProjectError(f"Точка NPC {i}: нужны X, Z, время движения и время остановки.")
+        x,z,travel,hold = row
+        if not (npc_number(x,-16,16) and npc_number(z,-16,16) and npc_number(travel,.5,60)
+                and npc_number(hold,0,30) and math.hypot(x-previous[0],z-previous[1])>=.05):
+            raise ProjectError(f"Точка NPC {i}: X/Z от −16 до 16, движение 0,5–60 с, остановка 0–30 с, "
+                               "расстояние от предыдущей точки не менее 0,05.")
+        angle = math.atan2(x-previous[0],z-previous[1])
+        waypoints.append((x,z,travel,hold,angle))
+        previous=(x,z)
+    if previous!=(0,0) or sum(row[2]+row[3] for row in waypoints)>120:
+        raise ProjectError("Маршрут NPC должен вернуться в X/Z = 0/0 и занимать не более 120 секунд.")
+    return NpcWaypointRoute(tuple(waypoints),radius,cue)
+
+
 def clip_npc(descriptor):
     from project_model import ProjectError
 
     if "npc" not in descriptor:
         return None
     data = descriptor["npc"]
+    if isinstance(data,dict) and set(data)=={"waypoints","radius","cue"}:
+        return parse_waypoint_route(data)
     if not isinstance(data, dict) or set(data) != {"offsetXZ", "seconds", "radius", "cue"}:
         raise ProjectError("NPC требует offsetXZ, seconds, radius и cue")
     offset, pace, radius, cue = (data[key] for key in ("offsetXZ", "seconds", "radius", "cue"))
-    def bounded(value, lower, upper):
-        return type(value) in (float, int) and lower <= value <= upper
-    if (not isinstance(offset, list) or len(offset) != 2 or not all(bounded(x, -16, 16) for x in offset) or
-            math.hypot(*offset) < .05 or not bounded(pace, .5, 60) or not bounded(radius, .2, 5) or
+    if (not isinstance(offset, list) or len(offset) != 2 or not all(npc_number(x, -16, 16) for x in offset) or
+            math.hypot(*offset) < .05 or not npc_number(pace, .5, 60) or not npc_number(radius, .2, 5) or
             not isinstance(cue, str) or not _EVENT_ID.fullmatch(cue)):
         raise ProjectError("Некорректный диапазон или событие NPC")
     return tuple(offset), pace, radius, cue
@@ -193,7 +229,16 @@ def build_bindings(root, objects, aliases=None, *, describe=None):
                 frame = aliases.get((item.material, frame), frame)
                 operations.append(
                     f'    if (WBEditorAddClipFrame("{frame}", "{technique}", {x}, {y}, {z}, {yaw}, {scale}) == 0) return 0;')
-            if npc:
+            if isinstance(npc,NpcWaypointRoute):
+                dx,dz,seconds,_,heading = npc.waypoints[0]
+                operations.append(
+                    f'    if (WBEditorBindNPC({x}, {y}, {z}, {scale}, {dx:.8f}, {dz:.8f}, '
+                    f'{heading:.8f}, {seconds:.8f}, {npc.radius:.8f}, "{npc.cue}") == 0) return 0;')
+                for dx,dz,travel,hold,heading in npc.waypoints:
+                    operations.append(
+                        f'    if (WBEditorAddNPCWaypoint({dx:.8f}, {dz:.8f}, {travel:.8f}, '
+                        f'{hold:.8f}, {heading:.8f}) == 0) return 0;')
+            elif npc:
                 (dx, dz), seconds, radius, cue = npc
                 heading = math.atan2(dx, dz)
                 operations.append(

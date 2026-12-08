@@ -210,8 +210,13 @@ def main(argv=None):
     actor = sub.add_parser("configure-npc", help="настроить патруль и взаимодействие клипа")
     actor.add_argument("project", type=Path)
     actor.add_argument("clip")
-    actor.add_argument("--offset", type=float, nargs=2, required=True, metavar=("DX", "DZ"))
-    actor.add_argument("--seconds", type=float, required=True)
+    patrol = actor.add_mutually_exclusive_group(required=True)
+    patrol.add_argument("--offset", type=float, nargs=2, metavar=("DX", "DZ"),
+                        help="Legacy two-point patrol; requires --seconds for one leg")
+    patrol.add_argument("--waypoint", action="append", type=float, nargs=4,
+                        metavar=("DX","DZ","TRAVEL","HOLD"),
+                        help="Timed patrol leg; repeat 2–8 times, ending at DX/DZ 0/0")
+    actor.add_argument("--seconds", type=float)
     actor.add_argument("--radius", type=float, required=True)
     actor.add_argument("--cue", required=True)
     extension = sub.add_parser("install-extension")
@@ -384,8 +389,16 @@ def main(argv=None):
             elif command == "texture-quality":
                 result = set_texture_quality(project, options.mode)
             elif command == "configure-npc":
-                result = configure_npc(project, options.clip, dict(offsetXZ=options.offset,
-                    seconds=options.seconds, radius=options.radius, cue=options.cue))
+                config = dict(radius=options.radius,cue=options.cue)
+                if options.waypoint is not None:
+                    if options.seconds is not None:
+                        raise ValueError("--seconds applies only to --offset; each waypoint has its own travel time")
+                    config["waypoints"] = options.waypoint
+                else:
+                    if options.seconds is None:
+                        raise ValueError("--offset requires --seconds for one leg")
+                    config.update(offsetXZ=options.offset,seconds=options.seconds)
+                result = configure_npc(project, options.clip, config)
             elif command == "translate":
                 if options.dry_run or options.expected_plan_sha256 is not None:
                     from translate_review import translate_with_review

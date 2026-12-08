@@ -216,3 +216,28 @@ describe-selection reports the current transform and resource bindings in saved 
 Переименование сохраняет ID и их порядок, но требует свободного нового имени. После него в командах используется только новое @имя. Набор с устаревшими ID можно переименовать или удалить; отсутствующие ID при этом не исправляются и не удаляются из сцены. Удаление последнего набора оставляет пустой авторский файл. Команды атомарно обновляют только windsbay.selections.json, не меняя сцены, ресурсов или сохранённых игровых данных.
 
 New runnable ZIPs from build/export audit all four bundled x64 PE files for ordinary and delayed Direct3D 8/9 imports before publication. The runtime EXE must import Direct3D 11. The archived bytes must match the audit; legacy archives remain readable.
+
+
+## Native NPC waypoint patrols
+
+Attach a baked clip to an actor, then configure its route:
+
+```powershell
+python -B ./editor/editor.py configure-npc './my-quay' dock_walk --radius 0.5 --cue dockmaster --waypoint 1 0 0.5 0.35 --waypoint 1 1 0.5 0 --waypoint 0 0 0.5 0.1
+python -B ./editor/editor.py check-scene './my-quay'
+```
+
+Each waypoint is DX, DZ, travel seconds, and hold seconds. The offsets are
+world X/Z relative to the actor's placed position, not rotated by its yaw;
+Y stays fixed. Use 2–8 legs with a final offset of 0,0 to close the route.
+Travel is 0.5–60 s per leg, hold is 0–30 s, total cycle is at most 120 s.
+These are authored routes, not navigation or obstacle avoidance. All actors
+bound to this clip use the same relative route from their own origin.
+
+The native scene runtime emits WindsBayEditorNPCWaypoint (actor ID string,
+1-based waypoint index integer) on each arrival, including the return to
+the origin. During each hold the actor stays at the waypoint and faces
+the incoming leg; its existing baked clip still plays. The existing
+WindsBayEditorNPCAction interaction still uses the actor's current position.
+The legacy --offset DX DZ --seconds N workflow remains a two-point patrol
+and does not emit waypoint events.
