@@ -227,8 +227,9 @@ def group_comparison_text(report):
 
 
 class ReadOnlyTextReport(simpledialog.Dialog):
-    def __init__(self, parent, title, content):
+    def __init__(self, parent, title, content, *, placement_items=None):
         self.content = content
+        self.placement_items = placement_items
         previous = parent.grab_current()
         try:
             super().__init__(parent, title)
@@ -243,6 +244,22 @@ class ReadOnlyTextReport(simpledialog.Dialog):
                     pass
 
     def body(self, master):
+        search = None
+        if self.placement_items is not None:
+            bar = ttk.Frame(master)
+            bar.pack(fill="x", pady=(0, 6))
+            self.query = tk.StringVar(master=bar)
+            ttk.Label(bar, text="ID объекта или модель").pack(side="left", padx=(0, 5))
+            search = ttk.Entry(bar, textvariable=self.query)
+            search.pack(side="left", fill="x", expand=True)
+            ttk.Button(bar, text="Очистить", command=lambda: self.query.set("")).pack(side="right", padx=(5, 0))
+
+            def focus_search(_event=None):
+                search.focus_set()
+                search.select_range(0, "end")
+                return "break"
+
+            self.bind("<Control-f>", focus_search)
         text = tk.Text(master, width=76, height=18, wrap="word")
         scroll = ttk.Scrollbar(master, orient="vertical", command=text.yview)
         text.configure(yscrollcommand=scroll.set)
@@ -250,7 +267,24 @@ class ReadOnlyTextReport(simpledialog.Dialog):
         scroll.pack(side="right", fill="y")
         text.insert("1.0", self.content)
         text.configure(state="disabled")
+        if search is not None:
+            self.query.trace_add("write", lambda *_args: self.render_placement_filter(text))
+            return search
         return text
+
+    def render_placement_filter(self, text):
+        query = self.query.get()
+        visible = filter_placement_preview(self.placement_items, query)
+        # Filtering changes only the report. The dialog's immutable reviewed
+        # objects still go unchanged to the guarded placement commit.
+        content = (group_placement_text(visible, total=len(self.placement_items))
+                   if query.strip() else self.content)
+        text.configure(state="normal")
+        text.delete("1.0", "end")
+        text.insert("1.0", content)
+        text.configure(state="disabled")
+        text.yview_moveto(0)
+        return visible
 
     def buttonbox(self):
         ttk.Button(self, text="Закрыть", command=self.cancel).pack(pady=5)
@@ -270,8 +304,19 @@ def group_placement_requests(pose):
     return ((None, xyz, yaw, scale),)
 
 
-def group_placement_text(items):
-    lines = [f"Новых объектов: {len(items)}. Сцена ещё не изменена."]
+def filter_placement_preview(items, query):
+    tokens = query.casefold().split()
+    if not tokens:
+        return items
+    return tuple(item for item in items
+                 if all(term in f"{item.id} {item.model}".casefold() for term in tokens))
+
+
+def group_placement_text(items, *, total=None):
+    if total is None:
+        lines = [f"Новых объектов: {len(items)}. Сцена ещё не изменена."]
+    else:
+        lines = [f"Показано {len(items)} из {total}. Фильтр не меняет размещение."]
     for item in items:
         pose = f"XYZ ({item.x:.8g}, {item.y:.8g}, {item.z:.8g}); Y {item.yaw:.8g}°; масштаб {item.scale:.8g}"
         lines.extend(("", f"{item.id}: {pose}", f"Модель: {item.model}"))
@@ -604,7 +649,8 @@ class GroupPlacementDialog(simpledialog.Dialog):
         except (OSError, ValueError) as error:
             messagebox.showerror("Предпросмотр размещения", str(error), parent=self)
             return None
-        ReadOnlyTextReport(self, "Предпросмотр размещения", group_placement_text(items))
+        ReadOnlyTextReport(self, "Предпросмотр размещения", group_placement_text(items),
+                           placement_items=items)
         # Preview must not set self.result: closing the parent with Cancel
         # after a successful preview is still absolutely not acceptance.
         self.reviewed_pose, self.reviewed_items = pose, items
