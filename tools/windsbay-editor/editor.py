@@ -204,6 +204,13 @@ def main(argv=None):
                            metavar=("PREFIX","X","Y","Z","YAW","SCALE"),
                            help="Add an explicit pose for the same group; all instances are saved together")
     placement.add_argument("--dry-run", action="store_true", help="Report every new object without saving")
+    material = sub.add_parser("create-material", help="Author a native v1 diffuse material from project DDS and FX resources")
+    material.add_argument("project", type=Path)
+    material.add_argument("id")
+    material.add_argument("--fx", required=True)
+    material.add_argument("--technique", required=True)
+    material.add_argument("--low", required=True)
+    material.add_argument("--high", required=True)
     quality = sub.add_parser("texture-quality", help="выбрать разрешение текстур в сборке и предпросмотре")
     quality.add_argument("project", type=Path)
     quality.add_argument("mode", choices=("low", "high"))
@@ -445,6 +452,9 @@ def main(argv=None):
                 if not options.dry_run:
                     project.save()
                 result = {"objects": [item.as_data() for item in placed]}
+            elif command == "create-material":
+                from material_profiles import create_material
+                result = create_material(project, options.id, options.fx, options.technique, options.low, options.high)
             elif command == "texture-quality":
                 result = set_texture_quality(project, options.mode)
             elif command == "configure-npc":

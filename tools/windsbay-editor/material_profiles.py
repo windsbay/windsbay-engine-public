@@ -3,6 +3,7 @@ import hashlib
 from pathlib import Path
 import re
 import struct
+from dds_validation import dds_file_info
 
 from project_model import ProjectError, check_version, read_json, require_plain, validate_resource
 
@@ -73,24 +74,57 @@ def set_texture_quality(project, chosen):
     return {"textureQuality": chosen}
 
 
-def resolution(root,paths):
-    sizes={}
-    for profile,rel in paths.items():
-        p=root/rel
-        require_plain(p)
-        with p.open("rb") as f:
-            data=f.read(128)
-        if len(data)!=128 or data[:4]!=b"DDS " or struct.unpack_from("<I",data,4)[0]!=124:
-            raise ProjectError(f"Invalid DDS material variant: {rel}")
-        h,w=struct.unpack_from("<2I",data,12)
-        fourcc=data[84:88]
-        if (fourcc not in (b"DXT1",b"DXT5") or not 4<=min(w,h)<=max(w,h)<=2048 or
-                (w&(w-1)) or (h&(h-1)) or p.stat().st_size<128+max(1,w//4)*max(1,h//4)*(8 if fourcc==b"DXT1" else 16)):
-            raise ProjectError(f"Unsupported material raster: {rel}")
-        sizes[profile]=(w,h)
-    if not all(a<b for a,b in zip(sizes["low"],sizes["high"],strict=True)):
+def resolution(root, paths):
+    # Keep the established v1 quality/dimension contract and validate the
+    # complete selected AND fallback BC payload with the shared D3D11 parser.
+    require_plain(root / "resource", directory=True)
+    require_plain(root / "resource/textures", directory=True)
+    sizes = {}
+    for profile, relative in paths.items():
+        try:
+            info = dds_file_info(root / relative)
+            w, h = info["width"], info["height"]
+            if (info["format"] not in ("BC1", "BC3") or not 4 <= min(w, h) <= max(w, h) <= 2048
+                    or w & (w - 1) or h & (h - 1)):
+                raise ProjectError("Expected power-of-two BC1/BC3 between 4 and 2048 pixels.")
+        except (OSError, ValueError, struct.error) as error:
+            raise ProjectError(f"Material {profile} DDS {relative}: {error}") from error
+        sizes[profile] = (w, h)
+    if not all(a < b for a, b in zip(sizes["low"], sizes["high"], strict=True)):
         raise ProjectError("Low DDS must have smaller width and height than high")
     return sizes
+
+
+def create_material(project, name, source, technique, low, high):
+    # Resource creation is intentionally separate from binding to a scene.
+    # All three inputs are existing project resources; no bytes are copied.
+    from project_model import BASENAME, existing, json_bytes, locked_project, replace_bytes
+    from scene_bindings import binding_path, validate_material_definition
+
+    project.require_editable()
+    if not isinstance(name, str) or not BASENAME.fullmatch(name):
+        raise ProjectError("Material ID must contain only letters, digits, underscores or hyphens.")
+    relative = binding_path("material", name)
+    target = project.root / relative
+    data = {"schemaVersion": 1, "id": name, "resource": source, "technique": technique,
+            "diffuse": {"low": low, "high": high}}
+    with locked_project(project.root):
+        require_plain(project.root / "resource", directory=True)
+        if existing(target.parent):
+            require_plain(target.parent, directory=True)
+            if any(p.name.casefold() == target.name.casefold() for p in target.parent.iterdir()):
+                raise ProjectError(f"Material already exists; refusing to replace {relative}.")
+        _, paths, _, sizes = validate_material_definition(project.root, name, data)
+        created_dir = not existing(target.parent)
+        if created_dir:
+            target.parent.mkdir()
+        try:
+            replace_bytes(target, json_bytes(data), exclusive=True)
+        except BaseException:
+            if created_dir and not any(target.parent.iterdir()):
+                target.parent.rmdir()
+            raise
+    return {"resource": relative, "material": data, "sizes": sizes, "reusedTextures": paths}
 
 
 def diffuse_for(root,material,quality=None):

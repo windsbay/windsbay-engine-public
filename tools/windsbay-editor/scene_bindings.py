@@ -130,10 +130,35 @@ def configure_npc(project, clip_id, config):
     return {"clip": clip_id, "npc": config}
 
 
-def descriptors(root, item):
-    from project_model import BASENAME, ProjectError, check_version, exact_fields, read_json
-    from project_model import require_plain, validate_resource
+def validate_material_definition(root, name, material):
+    from project_model import ProjectError, exact_fields, require_plain, validate_resource
     from material_profiles import material_diffuse, resolution
+
+    relative = binding_path("material", name)
+    diffuse = material_diffuse(material)
+    exact_fields({k: v for k, v in material.items() if k != "diffuse"},
+                 {"schemaVersion", "id", "technique", "resource"}, relative)
+    technique = material["technique"]
+    if material["id"] != name or not isinstance(technique, str) or not _TECHNIQUE.fullmatch(technique):
+        raise ProjectError(f"Invalid material or technique ID: {relative}")
+    source = validate_resource(material["resource"])
+    if not source.startswith("resource/techniques/") or not source.endswith(".fx"):
+        raise ProjectError(f"Material must reference an existing FX under resource/techniques: {relative}")
+    effect = root
+    for part in source.split("/")[:-1]:
+        effect = effect / part
+        require_plain(effect, directory=True)
+    effect = root / source
+    require_plain(effect)
+    # A commented-out declaration is not a native renderer technique.
+    code = re.sub(r"/\*.*?\*/|//[^\r\n]*", "", effect.read_text(encoding="utf-8-sig"), flags=re.S)
+    if not re.search(rf"(?mi)^\s*technique\s+{technique}\b", code):
+        raise ProjectError(f"FX {source} does not declare technique {technique}")
+    return technique, diffuse, source, resolution(root, diffuse) if diffuse else {}
+
+
+def descriptors(root, item):
+    from project_model import BASENAME, ProjectError, check_version, exact_fields, read_json, require_plain
 
     required = set()
     diffuse = None
@@ -142,22 +167,9 @@ def descriptors(root, item):
     if item.material:
         relative = binding_path("material", item.material)
         material, _ = read_json(root / relative)
-        diffuse = material_diffuse(material)
-        exact_fields({k:v for k,v in material.items() if k != "diffuse"},
-                     {"schemaVersion", "id", "technique", "resource"}, relative)
+        technique, diffuse, source, _ = validate_material_definition(root, item.material, material)
         if diffuse:
-            resolution(root, diffuse)
             required.update(diffuse.values())
-        technique = material["technique"]
-        if material["id"] != item.material or not isinstance(technique, str) or not _TECHNIQUE.fullmatch(technique):
-            raise ProjectError(f"Недопустимый материал: {relative}")
-        source = validate_resource(material["resource"])
-        if not source.startswith("resource/techniques/") or not source.endswith(".fx"):
-            raise ProjectError(f"Материал должен ссылаться на .fx в resource/techniques: {relative}")
-        effect = root / source
-        require_plain(effect)
-        if not re.search(rf"(?mi)^\s*technique\s+{technique}\b", effect.read_text(encoding="utf-8-sig")):
-            raise ProjectError(f"В файле {source} отсутствует техника {technique}")
         required.update((relative, source))
     if item.clip:
         relative = binding_path("clip", item.clip)
