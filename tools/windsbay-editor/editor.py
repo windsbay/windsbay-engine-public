@@ -264,6 +264,17 @@ def main(argv=None):
     action.add_argument("--replace-existing", action="store_true")
     actions = sub.add_parser("list-scene-actions", help="List authored trigger actions")
     actions.add_argument("project", type=Path)
+    npc_action = sub.add_parser("configure-npc-action", help="Toggle an object on native NPC interaction")
+    npc_action.add_argument("project", type=Path)
+    npc_action.add_argument("npc")
+    npc_action.add_argument("object")
+    npc_action.add_argument("--position", type=float, nargs=3, required=True, metavar=("X", "Y", "Z"))
+    npc_action.add_argument("--yaw", type=float, required=True)
+    npc_action.add_argument("--scale", type=float, required=True)
+    npc_action.add_argument("--seconds", type=float, required=True)
+    npc_action.add_argument("--replace-existing", action="store_true")
+    npc_actions = sub.add_parser("list-npc-actions", help="List authored NPC interaction actions")
+    npc_actions.add_argument("project", type=Path)
     extension = sub.add_parser("install-extension")
     extension.add_argument("project", type=Path)
     extension.add_argument("source", type=Path)
@@ -528,6 +539,15 @@ def main(argv=None):
             elif command == "configure-trigger-observer":
                 from scene_triggers import configure_trigger_observer
                 result = configure_trigger_observer(project, options.npc)
+            elif command == "configure-npc-action":
+                from npc_scene_actions import configure_npc_action
+                result = configure_npc_action(project, dict(npc=options.npc, object=options.object,
+                    position=options.position, yawDegrees=options.yaw, scale=options.scale,
+                    seconds=options.seconds), options.replace_existing)
+            elif command == "list-npc-actions":
+                from npc_scene_actions import read_npc_actions
+                project.require_editable()
+                result = {"actions":read_npc_actions(project.root, project.objects)}
             elif command == "configure-scene-action":
                 from scene_actions import configure_scene_action
                 result = configure_scene_action(project,dict(trigger=options.trigger,phase=options.phase,

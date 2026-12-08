@@ -331,3 +331,20 @@ runtime interaction range. Existing default behavior stays unchanged until a
 camera is authored. The editor saves only the camera descriptor. Stock runtime
 preview uses the chosen yaw for movement and interaction; custom camera scripts
 that do not match known supported anchors are rejected, never modified.
+
+### Native NPC interaction toggle
+
+Configure an existing interactive patrol NPC and an existing static target:
+    python editor.py configure-npc-action PROJECT NPC_OBJECT TARGET_OBJECT --position X Y Z --yaw 45 --scale 1 --seconds 0.6
+    python editor.py list-npc-actions PROJECT
+
+Native Play's existing E interaction searches by the caller's world position
+and selects a nearby eligible NPC. On the first accepted interaction with the
+configured NPC, the target moves to the specified pose; on the next, it
+returns to its saved scene pose. The interpolation begins at the current
+runtime pose. Another NPC or a request out of range does not toggle the target.
+Use --replace-existing to replace the target's previously authored NPC action.
+Keep a single controlling source per target (one NPC or trigger zones);
+the two toggle poses consume two of the scene's 32 action slots. The authored
+configuration survives portable export; temporary runtime state restarts on
+scene load. This animates the render transform, not physics colliders.

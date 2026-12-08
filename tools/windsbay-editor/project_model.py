@@ -769,6 +769,7 @@ class Project:
 
     def object_script(self, bindings=None, aliases=None, triggers=None, actions=None, *, describe=None, staged_root=None):
         from scene_actions import SCENE_ACTION_RUNTIME, read_scene_actions, scene_action_calls
+        from npc_scene_actions import read_npc_actions
         from scene_triggers import TRIGGER_RUNTIME, read_scene_triggers, read_trigger_observer, trigger_script_calls
 
         def number(value):
@@ -782,12 +783,14 @@ class Project:
             triggers = read_scene_triggers(self.root)
         if actions is None:
             actions = read_scene_actions(self.root,triggers,self.objects)
-        _, _, observer_index = read_trigger_observer(staged_root or self.root, self.objects, describe)
+        native_root = staged_root or self.root
+        npc_actions = read_npc_actions(native_root, self.objects, describe)
+        _, _, observer_index = read_trigger_observer(native_root, self.objects, describe)
         calls = list(trigger_script_calls(triggers, observer_index))
         helper = ['#include "scene_bindings.c"', ""] if bound_calls else []
         if triggers:
             helper.append(TRIGGER_RUNTIME)
-        if actions:
+        if actions or npc_actions:
             helper.append(SCENE_ACTION_RUNTIME)
         for item in self.objects:
             operation = "EditorSpawn"
@@ -799,7 +802,7 @@ class Project:
                 arguments += f", {number(item.scale)}"
             calls.append(f"    if ({operation}({arguments}) == 0) return 0;")
             calls.extend(bound_calls.get(item.id, ()))
-        calls.extend(scene_action_calls(actions,self.objects))
+        calls.extend(scene_action_calls(actions, self.objects, npc_actions))
         if clips:
             calls.append('    SetEventHandler("frame", "WBEditorTickClips", 0);')
         if any(item.scale != 1.0 for item in self.objects):

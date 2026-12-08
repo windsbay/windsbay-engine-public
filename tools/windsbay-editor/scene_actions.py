@@ -78,17 +78,21 @@ def configure_scene_action(project, row, replace_existing=False):
         actions[key] = action
         if len(actions)>MAX_ACTIONS:
             raise ProjectError(f"At most {MAX_ACTIONS} trigger actions are supported.")
+        from npc_scene_actions import read_npc_actions, require_action_budget
+        require_action_budget(actions.values(), read_npc_actions(saved.root, saved.objects))
         content = json_bytes(dict(actionSchemaVersion=1,actions=[actions[key] for key in sorted(actions)]))
         if not had_descriptor or path.read_bytes()!=content:
             replace_bytes(path,content,exclusive=not had_descriptor)
     return dict(resource=ACTION_PATH,action=action)
 
 
-def scene_action_calls(actions, objects):
-    if not actions:
+def scene_action_calls(actions, objects, npc_actions=()):
+    from npc_scene_actions import require_action_budget
+    require_action_budget(actions, npc_actions)
+    if not actions and not npc_actions:
         return ()
     lines = []
-    targets = {row["object"] for row in actions}
+    targets = {row["object"] for row in (*actions, *npc_actions)}
     for i, item in enumerate(objects):
         if item.id in targets:
             values = ", ".join(f"{n:.8f}" for n in (item.x,item.y,item.z,math.radians(item.yaw),item.scale))
@@ -97,10 +101,21 @@ def scene_action_calls(actions, objects):
     for row in actions:
         values = ", ".join(f"{n:.8f}" for n in (*row["position"],math.radians(row["yawDegrees"]),row["scale"],row["seconds"]))
         lines.append(f'    WBEditorAddSceneAction("{row["trigger"]}", "{row["phase"]}", {slots[row["object"]]}, {values});')
-    lines.extend((
-        '    SetEventHandler("WindsBayEditorTrigger", "WBEditorReadSceneAction", 0);',
-        '    SetEventHandler("frame", "WBEditorTickSceneActions", 0);',
-    ))
+    for row in npc_actions:
+        at = slots[row["object"]]
+        target = objects[at]
+        opened = (*row["position"], math.radians(row["yawDegrees"]), row["scale"], row["seconds"])
+        closed = (target.x, target.y, target.z, math.radians(target.yaw), target.scale, row["seconds"])
+        # Open/close are consecutive native slots. The return pose is the scene's
+        # authored transform, not today's transient runtime position.
+        for phase, pose in (("npc-open", opened), ("npc-close", closed)):
+            values = ", ".join(f"{n:.8f}" for n in pose)
+            lines.append(f'    WBEditorAddSceneAction("{row["npc"]}", "{phase}", {at}, {values});')
+    if actions:
+        lines.append('    SetEventHandler("WindsBayEditorTrigger", "WBEditorReadSceneAction", 0);')
+    if npc_actions:
+        lines.append('    SetEventHandler("WindsBayEditorNPCAction", "WBEditorReadNpcSceneAction", 0);')
+    lines.append('    SetEventHandler("frame", "WBEditorTickSceneActions", 0);')
     return tuple(lines)
 
 
@@ -115,6 +130,7 @@ float wbActionZ[32];
 float wbActionYaw[32];
 float wbActionScale[32];
 float wbActionSeconds[32];
+int wbActionNpcClosing[32];
 
 float wbActionWorldX[64];
 float wbActionWorldY[64];
@@ -158,40 +174,62 @@ void WBEditorAddSceneAction(string zone, string phase, int target,
     wbActionCount++;
 }
 
+void WBEditorBeginAction(int slot)
+{
+    int target;
+    float angle;
+    target = wbActionTarget[slot];
+    wbActionFromX[target] = wbActionWorldX[target];
+    wbActionFromY[target] = wbActionWorldY[target];
+    wbActionFromZ[target] = wbActionWorldZ[target];
+    wbActionFromYaw[target] = wbActionWorldYaw[target];
+    wbActionFromScale[target] = wbActionWorldScale[target];
+    angle = wbActionYaw[slot] - wbActionFromYaw[target];
+    while (angle > 3.14159265)
+    {
+        angle = angle - 6.28318531;
+    }
+    while (angle < -3.14159265)
+    {
+        angle = angle + 6.28318531;
+    }
+    wbActionDeltaYaw[target] = angle;
+    wbActionSlot[target] = slot;
+    wbActionElapsed[target] = 0.0;
+    wbActionMoving[target] = 1;
+}
+
 void WBEditorReadSceneAction()
 {
     string zone;
     string cue;
     string phase;
     int slot;
-    int target;
-    float angle;
     zone = GetEventData();
     cue = GetEventData();
     phase = GetEventData();
+    // NPC slots cannot be activated via the public trigger-position stream.
+    if (phase != "enter" && phase != "exit") return;
     for (slot = 0; slot < wbActionCount; slot++)
     {
         if (wbActionZone[slot] == zone && wbActionPhase[slot] == phase)
+            WBEditorBeginAction(slot);
+    }
+}
+
+void WBEditorReadNpcSceneAction()
+{
+    string actor;
+    string cue;
+    int slot;
+    actor = GetEventData();
+    cue = GetEventData();
+    for (slot = 0; slot < wbActionCount; slot++)
+    {
+        if (wbActionZone[slot] == actor && wbActionPhase[slot] == "npc-open")
         {
-            target = wbActionTarget[slot];
-            wbActionFromX[target] = wbActionWorldX[target];
-            wbActionFromY[target] = wbActionWorldY[target];
-            wbActionFromZ[target] = wbActionWorldZ[target];
-            wbActionFromYaw[target] = wbActionWorldYaw[target];
-            wbActionFromScale[target] = wbActionWorldScale[target];
-            angle = wbActionYaw[slot] - wbActionFromYaw[target];
-            while (angle > 3.14159265)
-            {
-                angle = angle - 6.28318531;
-            }
-            while (angle < -3.14159265)
-            {
-                angle = angle + 6.28318531;
-            }
-            wbActionDeltaYaw[target] = angle;
-            wbActionSlot[target] = slot;
-            wbActionElapsed[target] = 0.0;
-            wbActionMoving[target] = 1;
+            WBEditorBeginAction(slot + wbActionNpcClosing[slot]);
+            wbActionNpcClosing[slot] = 1 - wbActionNpcClosing[slot];
         }
     }
 }

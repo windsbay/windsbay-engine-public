@@ -7,6 +7,7 @@ from resource_index import gm_info
 from scene_bindings import binding_path, build_bindings, descriptors
 from scene_triggers import OBSERVER_PATH, TRIGGER_PATH, read_scene_triggers, read_trigger_observer
 from scene_actions import ACTION_PATH, read_scene_actions
+from npc_scene_actions import NPC_ACTION_PATH, read_npc_actions, require_action_budget
 from scene_lighting import LIGHTING_PATH, read_lighting
 from scene_camera import CAMERA_PATH, read_start_camera, runtime_camera_scripts
 
@@ -97,9 +98,14 @@ def scene_preflight(project):
             issue(None, TRIGGER_PATH, str(error))
         else:
             try:
-                read_scene_actions(project.root,triggers,project.objects)
+                trigger_actions = read_scene_actions(project.root,triggers,project.objects)
             except (OSError, ValueError) as error:
                 issue(None, ACTION_PATH, str(error))
+            else:
+                try:
+                    require_action_budget(trigger_actions, read_npc_actions(project.root, project.objects))
+                except (OSError, ValueError, KeyError, TypeError) as error:
+                    issue(None, NPC_ACTION_PATH, str(error))
         for obj in project.objects:
             models = [obj.model]
             bound = [binding_path(kind, value) for kind, value in
