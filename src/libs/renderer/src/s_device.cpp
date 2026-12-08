@@ -21,6 +21,7 @@
 #include "d3d11_geometry.hpp"
 #include "gpu_frame_timer.h"
 #include "hresult_diagnostic.hpp"
+#include "legacy_geometry_input.hpp"
 #include <corecrt_io.h>
 #else
 #include <unistd.h>
@@ -2530,9 +2531,12 @@ void DX9RENDER::DrawBuffer(int32_t vbuff, int32_t stride, int32_t ibuff, int32_t
     bool bDraw = true;
 
 #ifdef _WIN32
-    if (d3d11Geometry && vbuff >= 0 &&
+    using windsbay::graphics::SupportsLegacyTexturedGeometry;
+    using windsbay::graphics::ToNativeGeometryMatrix;
+    if (d3d11Geometry && vbuff >= 0 && SupportsLegacyTexturedGeometry(VertexBuffers[vbuff].type) &&
         d3d11Geometry->Draw(vbuff, VertexBuffers[vbuff].type, stride, ibuff, minv, numv, startidx, numtrg,
-                            deviceWorld_, deviceView_, deviceProjection_))
+                            ToNativeGeometryMatrix(deviceWorld_), ToNativeGeometryMatrix(deviceView_),
+                            ToNativeGeometryMatrix(deviceProjection_)))
     {
         ++dwNumDrawPrimitive;
         return;
@@ -2610,10 +2614,12 @@ void DX9RENDER::DrawPrimitiveUP(D3DPRIMITIVETYPE dwPrimitiveType, uint32_t dwVer
                                 const void *pVerts, uint32_t dwStride, const char *cBlockName)
 {
 #ifdef _WIN32
+    using windsbay::graphics::ToNativeGeometryMatrix;
     if (d3d11Geometry && dwPrimitiveType == D3DPT_TRIANGLELIST &&
         dwVertexBufferFormat == (D3DFVF_XYZ | D3DFVF_DIFFUSE) && cBlockName &&
         storm::iEquals(cBlockName, "WindsBayQuay") &&
-        d3d11Geometry->DrawColored(pVerts, dwStride, dwNumPT, deviceWorld_, deviceView_, deviceProjection_))
+        d3d11Geometry->DrawColored(pVerts, dwStride, dwNumPT, ToNativeGeometryMatrix(deviceWorld_),
+                                   ToNativeGeometryMatrix(deviceView_), ToNativeGeometryMatrix(deviceProjection_)))
     {
         ++dwNumDrawPrimitive;
         return;
@@ -2639,7 +2645,9 @@ bool DX9RENDER::SubmitHarborGrid(const windsbay::graphics::WaterVertex *grid, bo
 {
     if (!d3d11Geometry)
         return false;
-    if (d3d11Geometry->DrawHarborGrid(grid, synchronized, deviceWorld_, deviceView_, deviceProjection_))
+    using windsbay::graphics::ToNativeGeometryMatrix;
+    if (d3d11Geometry->DrawHarborGrid(grid, synchronized, ToNativeGeometryMatrix(deviceWorld_),
+                                     ToNativeGeometryMatrix(deviceView_), ToNativeGeometryMatrix(deviceProjection_)))
         ++dwNumDrawPrimitive;
     return true;
 }

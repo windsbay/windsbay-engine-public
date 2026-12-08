@@ -16,12 +16,9 @@ namespace
 {
 using Microsoft::WRL::ComPtr;
 
-DirectX::XMMATRIX LoadMatrix(const D3DMATRIX &matrix)
+DirectX::XMMATRIX LoadMatrix(const DirectX::XMFLOAT4X4 &matrix)
 {
-    DirectX::XMFLOAT4X4 values;
-    static_assert(sizeof(values) == sizeof(matrix));
-    std::memcpy(&values, &matrix, sizeof(values));
-    return DirectX::XMLoadFloat4x4(&values);
+    return DirectX::XMLoadFloat4x4(&matrix);
 }
 
 uint32_t ConvertArgb(uint32_t argb)
@@ -163,7 +160,7 @@ void GameGeometry::Start(uint32_t background)
     device_.SetSkin({});
 }
 
-void GameGeometry::DrawSkyOnce(const D3DMATRIX &view, const D3DMATRIX &projection)
+void GameGeometry::DrawSkyOnce(const DirectX::XMFLOAT4X4 &view, const DirectX::XMFLOAT4X4 &projection)
 {
     // WB-RM-1502: wait for the first actual scene submission, after scripts update the camera.
     if (!skySubmitted_)
@@ -228,18 +225,17 @@ void GameGeometry::Finish(bool vsync, const std::filesystem::path &capture)
     active_ = false;
 }
 
-bool GameGeometry::Draw(int vertexBuffer, uint32_t fvf, UINT stride, int indexBuffer, int baseVertex,
-                        size_t vertexCount, size_t start, size_t triangles, const D3DMATRIX &world,
-                        const D3DMATRIX &view, const D3DMATRIX &projection)
+bool GameGeometry::Draw(int vertexBuffer, uint32_t layoutTag, UINT stride, int indexBuffer, int baseVertex,
+                        size_t vertexCount, size_t start, size_t triangles, const DirectX::XMFLOAT4X4 &world,
+                        const DirectX::XMFLOAT4X4 &view, const DirectX::XMFLOAT4X4 &projection)
 {
-    constexpr uint32_t required = D3DFVF_XYZ | D3DFVF_NORMAL | D3DFVF_DIFFUSE;
+    // The submitting compatibility adapter has already checked the legacy
+    // vertex layout. Keep the opaque layout tag in the existing mesh key.
     constexpr size_t minimumStride = 36;
-    if (!active_ || (fvf & D3DFVF_POSITION_MASK) != D3DFVF_XYZ || (fvf & required) != required ||
-        (fvf & D3DFVF_TEXCOUNT_MASK) == 0 || (fvf & (D3DFVF_PSIZE | D3DFVF_SPECULAR)) != 0 ||
-        stride < minimumStride || baseVertex < 0 || vertexCount == 0 || triangles == 0)
+    if (!active_ || stride < minimumStride || baseVertex < 0 || vertexCount == 0 || triangles == 0)
         return false;
 
-    const MeshKey key{vertexBuffer, indexBuffer, stride, fvf, baseVertex, vertexCount, start, triangles};
+    const MeshKey key{vertexBuffer, indexBuffer, stride, layoutTag, baseVertex, vertexCount, start, triangles};
     auto mesh = meshes_.find(key);
     if (mesh == meshes_.end())
     {
@@ -316,8 +312,8 @@ bool GameGeometry::Draw(int vertexBuffer, uint32_t fvf, UINT stride, int indexBu
     return true;
 }
 
-bool GameGeometry::DrawColored(const void *source, UINT stride, size_t triangles, const D3DMATRIX &world,
-                               const D3DMATRIX &view, const D3DMATRIX &projection)
+bool GameGeometry::DrawColored(const void *source, UINT stride, size_t triangles, const DirectX::XMFLOAT4X4 &world,
+                               const DirectX::XMFLOAT4X4 &view, const DirectX::XMFLOAT4X4 &projection)
 {
     if (!active_ || !source || stride != 16 || triangles == 0 || triangles > 65536)
         return false;
@@ -336,8 +332,8 @@ bool GameGeometry::DrawColored(const void *source, UINT stride, size_t triangles
     return true;
 }
 
-bool GameGeometry::DrawHarborGrid(const WaterVertex *grid, bool synchronized, const D3DMATRIX &world,
-                                  const D3DMATRIX &view, const D3DMATRIX &projection)
+bool GameGeometry::DrawHarborGrid(const WaterVertex *grid, bool synchronized, const DirectX::XMFLOAT4X4 &world,
+                                  const DirectX::XMFLOAT4X4 &view, const DirectX::XMFLOAT4X4 &projection)
 {
     if (!active_)
         return false;
@@ -359,7 +355,7 @@ bool GameGeometry::DrawHarborGrid(const WaterVertex *grid, bool synchronized, co
     return true;
 }
 
-void GameGeometry::DrawWaterVertices(const D3DMATRIX &world, const D3DMATRIX &view, const D3DMATRIX &projection,
+void GameGeometry::DrawWaterVertices(const DirectX::XMFLOAT4X4 &world, const DirectX::XMFLOAT4X4 &view, const DirectX::XMFLOAT4X4 &projection,
                                      const TriangleIndices16 *indices)
 {
     DrawSkyOnce(view, projection);

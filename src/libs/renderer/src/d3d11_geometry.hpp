@@ -5,7 +5,6 @@
 #include "harbor_water_grid.hpp"
 #include "render_device.hpp"
 
-#include <d3d9.h>
 #include <map>
 #include <tuple>
 #include <unordered_map>
@@ -47,21 +46,21 @@ class GameGeometry
     void SubmitHud(const void *pixels, UINT width, UINT height, UINT panelWidth, UINT panelHeight);
     void Start(uint32_t background);
     void Finish(bool vsync, const std::filesystem::path &capture = {});
-    bool Draw(int vertices, uint32_t fvf, UINT stride, int indices, int baseVertex, size_t vertexCount,
-              size_t start, size_t triangles, const D3DMATRIX &world, const D3DMATRIX &view,
-              const D3DMATRIX &projection);
+    bool Draw(int vertices, uint32_t layoutTag, UINT stride, int indices, int baseVertex, size_t vertexCount,
+              size_t start, size_t triangles, const DirectX::XMFLOAT4X4 &world, const DirectX::XMFLOAT4X4 &view,
+              const DirectX::XMFLOAT4X4 &projection);
     size_t DrawCount() const { return draws_; }
     size_t TexturedCount() const { return texturedDraws_; }
     size_t ColoredCount() const { return coloredDraws_; }
     bool HudDrawn() const { return hud_; }
     bool DrawColored(const void *source, UINT stride, size_t triangles,
-                     const D3DMATRIX &world, const D3DMATRIX &view, const D3DMATRIX &projection);
+                     const DirectX::XMFLOAT4X4 &world, const DirectX::XMFLOAT4X4 &view, const DirectX::XMFLOAT4X4 &projection);
     bool DrawHarborGrid(const WaterVertex *grid, bool synchronized,
-                        const D3DMATRIX &world, const D3DMATRIX &view, const D3DMATRIX &projection);
+                        const DirectX::XMFLOAT4X4 &world, const DirectX::XMFLOAT4X4 &view, const DirectX::XMFLOAT4X4 &projection);
 
   private:
-    void DrawSkyOnce(const D3DMATRIX &view, const D3DMATRIX &projection);
-    void DrawWaterVertices(const D3DMATRIX &world, const D3DMATRIX &view, const D3DMATRIX &projection,
+    void DrawSkyOnce(const DirectX::XMFLOAT4X4 &view, const DirectX::XMFLOAT4X4 &projection);
+    void DrawWaterVertices(const DirectX::XMFLOAT4X4 &world, const DirectX::XMFLOAT4X4 &view, const DirectX::XMFLOAT4X4 &projection,
                            const TriangleIndices16 *indices);
     // Keep resources alive if an animated mesh or texture is remapped before EndFrame.
     struct SceneDraw
