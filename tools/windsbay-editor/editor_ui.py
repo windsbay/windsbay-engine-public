@@ -18,7 +18,8 @@ from project_model import (MAX_SCALE, MAX_SCENE_OBJECTS, MIN_SCALE, Project, Pro
 from reimport_resource import reimport
 from resource_browser import ResourceBrowser
 from resource_index import gm_info
-from scene_groups import GroupRow, make_group, place_group, place_group_series, relative_path
+from scene_groups import (GroupRow, create_group_variant, make_group, place_group, place_group_series,
+                          relative_path, restore_group_update, update_group)
 from runtime_viewport import RuntimeViewport
 from resource_usage import asset_usage, binding_location
 from scene_bindings import binding_path, build_bindings, descriptors
@@ -131,6 +132,50 @@ class GroupDialog(SceneMemberDialog):
             return False
         self.result = (name, members)
         return True
+
+
+class UpdateGroupDialog(SceneMemberDialog):
+    """Choose live source objects while keeping the existing template ID."""
+    accept_label = "Проверить"
+
+    def __init__(self, parent, names, name, previous):
+        self.group_name = name
+        self.previous = tuple(previous)
+        anchor = self.previous[0] if self.previous and self.previous[0] in names else names[0]
+        super().__init__(parent, names, anchor, "Обновить шаблон группы")
+
+    def body(self, master):
+        ttk.Label(master, text=f"Шаблон: {self.group_name}").pack(anchor="w")
+        self.member_fields(master, "Точка привязки (всегда входит в шаблон)")
+        for i, name in enumerate(self.names):
+            if name in self.previous:
+                self.members.selection_set(i)
+        return self.anchor
+
+    def validate(self):
+        members = self.chosen_members()
+        if len(members) > 32:
+            messagebox.showerror("Обновить шаблон группы", "В шаблоне может быть не более 32 объектов.", parent=self)
+            return False
+        self.result = members
+        return True
+
+
+def group_update_review(plan):
+    before = {item["id"]: item for item in plan["previousObjects"]}
+    after = {item["id"]: item for item in plan["objects"]}
+    result = [f"Шаблон: {plan['group']}. Точка привязки: {plan['anchor']}."]
+    for label, names in (
+        ("Добавятся", [name for name in after if name not in before]),
+        ("Уйдут из шаблона", [name for name in before if name not in after]),
+        ("Изменятся", [name for name in after if name in before and after[name] != before[name]]),
+    ):
+        if names:
+            result.append(f"{label}: {', '.join(names)}.")
+    if len(result) == 1:
+        result.append("Состав и параметры не меняются; обновится запись шаблона.")
+    result.append("Уже размещённые копии не изменятся.")
+    return "\n".join(result)
 
 
 class AlignmentDialog(SceneMemberDialog):
@@ -601,7 +646,11 @@ class EditorWindow:
         self.resource_browser = ResourceBrowser(assets, on_drop=self.drop_resource, on_assign=self.assign_resource,
                                                 on_reimport=self.reimport_resource, on_import=self.choose_import_glb,
                                                 on_place_group=self.choose_place_group,
-                                                on_find_uses=self.find_resource_uses)
+                                                on_find_uses=self.find_resource_uses,
+                                                on_update_group=self.choose_update_group,
+                                                on_restore_group=self.choose_restore_group,
+                                                can_restore_group=self.can_restore_group,
+                                                on_group_variant=self.choose_group_variant)
         self.resource_browser.pack(fill="both", expand=True)
         self.button(assets, "Проверить сцену", self.choose_check_scene).pack(fill="x", pady=(1, 4))
 
@@ -1051,6 +1100,95 @@ class EditorWindow:
         self.resource_browser.select(result["path"])
         self.authoring_tabs.select(self.assets_tab)
         self.status.set(f"Шаблон {name} сохранён. Объектов: {len(members)}.")
+        return result
+
+    def choose_update_group(self, record):
+        project = self.current()
+        project.require_editable()
+        if self.runtime_viewport.busy:
+            raise ProjectError("Дождитесь окончания построения 3D-кадра.")
+        if (record.kind != "group" or record.error or
+                record.relative_path != relative_path(record.asset_id)):
+            raise ProjectError("Выберите существующий шаблон группы.")
+        if not project.objects:
+            raise ProjectError("Сначала добавьте исходные объекты в сцену.")
+        dialog = UpdateGroupDialog(self.root, [item.id for item in project.objects],
+                                   record.asset_id, record.metadata.get("members", ()))
+        if dialog.result is None:
+            return None
+        plan = update_group(project, record.asset_id, dialog.result, dry_run=True)
+        if plan["templateBeforeSHA256"] != record.sha256:
+            raise ProjectError("Шаблон изменился. Обновите список ресурсов и повторите.")
+        if not plan["changed"]:
+            self.status.set("Шаблон не изменился.")
+            return plan
+        if not messagebox.askyesno("Обновить шаблон группы", group_update_review(plan), parent=self.root):
+            return None
+        # The shared update routine checks the same reviewed plan again under
+        # the editor lock. Do not write a changed scene or stale resource.
+        if self.current() is not project:
+            raise ProjectError("Открыт другой проект. Повторите в исходном проекте.")
+        result = update_group(project, record.asset_id, dialog.result,
+                              expected_plan_sha256=plan["planSHA256"], keep_receipt=True)
+        # One template revision kept in memory, separate from scene Undo.
+        self.last_group_update = (project, result.pop("receipt"))
+        self.resource_browser.refresh_selected(result["path"])
+        self.resource_browser.select(result["path"])
+        self.status.set(f"Шаблон {record.asset_id} обновлён. Уже размещённые копии не изменились.")
+        return result
+
+    def can_restore_group(self, record):
+        current = getattr(self, "last_group_update", None)
+        if not current or not record:
+            return False
+        project, receipt = current
+        return (project is self.project and project.editable and record.kind == "group"
+                and record.relative_path == relative_path(receipt.name)
+                and record.sha256 == receipt.written_sha256)
+
+    def choose_restore_group(self, record):
+        if not self.can_restore_group(record):
+            raise ProjectError("Для этого шаблона нет предыдущей версии в текущем сеансе.")
+        if self.runtime_viewport.busy:
+            raise ProjectError("Дождитесь окончания построения 3D-кадра.")
+        pending = self.last_group_update
+        project, receipt = pending
+        if not messagebox.askyesno("Вернуть прошлый шаблон",
+                f"Вернуть шаблон {receipt.name} к состоянию до последнего обновления? "
+                "Сцена и уже размещённые копии не изменятся.", parent=self.root):
+            return None
+        if self.last_group_update is not pending or self.project is not project:
+            raise ProjectError("Шаблон или проект изменился. Повторите проверку.")
+        path = restore_group_update(project, receipt)
+        self.last_group_update = None
+        self.resource_browser.refresh_selected(path)
+        self.resource_browser.select(path)
+        self.status.set(f"Прошлая версия шаблона {receipt.name} восстановлена.")
+        return path
+
+    def choose_group_variant(self, record):
+        project = self.current()
+        project.require_editable()
+        if self.runtime_viewport.busy:
+            raise ProjectError("Дождитесь окончания построения 3D-кадра.")
+        if not self.resource_browser.is_local_editable_group(record):
+            raise ProjectError("Выберите существующий шаблон группы.")
+        source = record.asset_id
+        suggestion = source[:40].rstrip("-") + "-variant"
+        name = simpledialog.askstring("Сохранить как вариант",
+            f"Новый ID для шаблона {source} (строчные латинские буквы, цифры и дефисы). "
+            "Модели и анимации останутся общими.", initialvalue=suggestion, parent=self.root)
+        if name is None:
+            return None
+        if self.current() is not project:
+            raise ProjectError("Открыт другой проект. Повторите в исходном проекте.")
+        try:
+            result = create_group_variant(project, source, name.strip(), record.sha256)
+        except FileExistsError as error:
+            raise ProjectError("Шаблон с таким ID уже существует. Выберите другой ID.") from error
+        self.resource_browser.refresh_selected(result["path"])
+        self.resource_browser.select(result["path"])
+        self.status.set(f"Вариант {result['group']} сохранён. Исходный шаблон не изменился.")
         return result
 
     def choose_place_group(self, record):

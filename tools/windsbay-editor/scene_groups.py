@@ -86,7 +86,14 @@ def make_group(project,name,ids):
     return result
 
 
-def update_group(project,name,ids,*,dry_run=False,expected_plan_sha256=None):
+@dataclass(frozen=True)
+class GroupUpdateReceipt:
+    name: str
+    written_sha256: str
+    previous_bytes: bytes
+
+
+def update_group(project,name,ids,*,dry_run=False,expected_plan_sha256=None,keep_receipt=False):
     project.require_editable()
     if dry_run == (expected_plan_sha256 is not None):
         raise ProjectError("Use update-group --dry-run, or provide --expected-plan-sha256 to apply")
@@ -120,7 +127,44 @@ def update_group(project,name,ids,*,dry_run=False,expected_plan_sha256=None):
                 raise ProjectError("The group update plan changed. Preview it again before applying.")
             if old!=replacement:
                 replace_bytes(group,replacement)
-        return {**plan,"planSHA256":digest,"changed":old!=replacement,"applied":not dry_run}
+        result={**plan,"planSHA256":digest,"changed":old!=replacement,"applied":not dry_run}
+        if keep_receipt and result["changed"] and result["applied"]:
+            # Exact original bytes, including formatting. Only the desktop
+            # session opts in; the CLI report remains ordinary JSON.
+            result["receipt"]=GroupUpdateReceipt(name,after,old)
+        return result
+
+
+def create_group_variant(project, source, name, expected_source_sha256):
+    project.require_editable()
+    relative=relative_path(name)
+    source_path=project.root/relative_path(source)
+    target=project.root/relative
+    with locked_project(project.root):
+        require_plain(project.root/"resource",directory=True)
+        require_plain(source_path.parent,directory=True)
+        data,raw=read_json(source_path)
+        if hashlib.sha256(raw).hexdigest()!=expected_source_sha256:
+            raise ProjectError("Template changed; refresh the browser and choose the source again.")
+        _,members,_=decode_group(source_path,data)
+        # Fork just the descriptor. Models and animations remain shared
+        # library resources; neither existing instances nor source change.
+        replace_bytes(target,json_bytes({**data,"id":name}),exclusive=True)
+    return dict(group=name,path=relative,source=source,objects=[item.as_data() for item in members])
+
+
+def restore_group_update(project,receipt):
+    project.require_editable()
+    relative=relative_path(receipt.name)
+    group=project.root/relative
+    with locked_project(project.root):
+        require_plain(project.root/"resource",directory=True)
+        require_plain(group.parent,directory=True)
+        _,current=read_json(group)
+        if hashlib.sha256(current).hexdigest()!=receipt.written_sha256:
+            raise ProjectError("Template changed after the update; its previous revision was not restored.")
+        replace_bytes(group,receipt.previous_bytes)
+    return relative
 
 
 
