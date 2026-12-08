@@ -7,6 +7,7 @@ from resource_index import gm_info
 from scene_bindings import binding_path, build_bindings, descriptors
 from scene_triggers import OBSERVER_PATH, TRIGGER_PATH, read_scene_triggers, read_trigger_observer
 from scene_actions import ACTION_PATH, read_scene_actions
+from scene_audio import AUDIO_PATH, read_scene_audio
 from npc_scene_actions import NPC_ACTION_PATH, read_npc_actions, require_action_budget
 from scene_lighting import LIGHTING_PATH, read_lighting
 from scene_camera import CAMERA_PATH, read_start_camera, runtime_camera_scripts
@@ -97,6 +98,10 @@ def scene_preflight(project):
         except (OSError, ValueError) as error:
             issue(None, TRIGGER_PATH, str(error))
         else:
+            try:
+                read_scene_audio(project.root, triggers)
+            except (OSError, ValueError, KeyError, TypeError) as error:
+                issue(None, AUDIO_PATH, str(error))
             try:
                 trigger_actions = read_scene_actions(project.root,triggers,project.objects)
             except (OSError, ValueError) as error:

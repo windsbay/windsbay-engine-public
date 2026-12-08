@@ -769,6 +769,7 @@ class Project:
 
     def object_script(self, bindings=None, aliases=None, triggers=None, actions=None, *, describe=None, staged_root=None):
         from scene_actions import SCENE_ACTION_RUNTIME, read_scene_actions, scene_action_calls
+        from scene_audio import AUDIO_RUNTIME, audio_script_calls, read_scene_audio
         from npc_scene_actions import read_npc_actions
         from scene_triggers import TRIGGER_RUNTIME, read_scene_triggers, read_trigger_observer, trigger_script_calls
 
@@ -785,6 +786,7 @@ class Project:
             actions = read_scene_actions(self.root,triggers,self.objects)
         native_root = staged_root or self.root
         npc_actions = read_npc_actions(native_root, self.objects, describe)
+        audio_cues = read_scene_audio(native_root, triggers)
         _, _, observer_index = read_trigger_observer(native_root, self.objects, describe)
         calls = list(trigger_script_calls(triggers, observer_index))
         helper = ['#include "scene_bindings.c"', ""] if bound_calls else []
@@ -803,6 +805,9 @@ class Project:
             calls.append(f"    if ({operation}({arguments}) == 0) return 0;")
             calls.extend(bound_calls.get(item.id, ()))
         calls.extend(scene_action_calls(actions, self.objects, npc_actions))
+        if audio_cues:
+            helper.append(AUDIO_RUNTIME)
+            calls.extend(audio_script_calls(audio_cues))
         if clips:
             calls.append('    SetEventHandler("frame", "WBEditorTickClips", 0);')
         if any(item.scale != 1.0 for item in self.objects):
@@ -824,7 +829,7 @@ class Project:
                 "",
             ])
         from scene_lifecycle import lifecycle_script
-        return "\n".join([*helper, lifecycle_script(calls, clips, bool(triggers), bool(actions or npc_actions))])
+        return "\n".join([*helper, lifecycle_script(calls, clips, bool(triggers), bool(actions or npc_actions), bool(audio_cues))])
 
     def materialize(self, destination):
         destination.mkdir()
@@ -842,6 +847,7 @@ class Project:
             from scene_bindings import staged_descriptions
             from scene_triggers import read_scene_triggers
             from scene_actions import read_scene_actions
+            from scene_audio import audio_dependencies, read_scene_audio
             from scene_lighting import apply_staged_lighting
             from scene_camera import apply_staged_start_camera
 
@@ -873,6 +879,7 @@ class Project:
             (program / "editor_extension.c").write_text(extension_code, encoding="ascii", newline="\n")
             models = {item.model for item in self.objects} | set(aliases.values())
             required = self.required | bindings[1] | {f"resource/models/{name}.gm" for name in models}
+            required |= audio_dependencies(read_scene_audio(destination, triggers))
             # Derive texture closure from the staged GM files, including declared script
             # models, clip frames and generated aliases; a ZIP alone cannot prove these links.
             for relative in sorted(required):

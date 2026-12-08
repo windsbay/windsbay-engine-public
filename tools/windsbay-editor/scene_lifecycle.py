@@ -4,7 +4,7 @@ import re
 _HANDLER = re.compile(r'    SetEventHandler\("([A-Za-z]+)", "([A-Za-z]+)", 0\);')
 
 
-def lifecycle_script(calls, clips, triggers, actions):
+def lifecycle_script(calls, clips, triggers, actions, audio=False):
     spawn, handlers = [], []
     for line in calls:
         match = _HANDLER.fullmatch(line)
@@ -17,6 +17,8 @@ def lifecycle_script(calls, clips, triggers, actions):
     lines = ["int wbSceneActive;", "", "int WBEditorLoadAuthoredObjects()", "{", *spawn,
              "    return 1;", "}", "",
              "void WBEditorUnloadAuthoredObjects(int partial)", "{", "    int i;"]
+    if audio:
+        lines.append("    WBEditorUnloadAudio();")
     lines += release_entities("editorEntities", "editorCount")
     if clips:
         lines += release_entities("wbEditorPoseEntity", "wbEditorPoseCount")

@@ -245,6 +245,16 @@ def main(argv=None):
     camera.add_argument("--distance", type=float, default=5.0)
     show = sub.add_parser("show-start-camera", help="Read the native scene's initial view")
     show.add_argument("project", type=Path)
+    for command_name in ("configure-scene-audio", "remove-scene-audio", "list-scene-audio"):
+        audio = sub.add_parser(command_name, help="Manage native trigger-edge PCM WAV cues")
+        audio.add_argument("project", type=Path)
+        if command_name != "list-scene-audio":
+            audio.add_argument("trigger")
+            audio.add_argument("phase", choices=("enter", "exit"))
+        if command_name == "configure-scene-audio":
+            audio.add_argument("--wav", required=True)
+            audio.add_argument("--gain", type=float, default=0.5)
+            audio.add_argument("--replace-existing", action="store_true")
     lighting = sub.add_parser("configure-lighting", help="Author native D3D11 environment lighting")
     lighting.add_argument("project", type=Path)
     lighting.add_argument("profile", choices=PROFILES)
@@ -540,6 +550,16 @@ def main(argv=None):
                 from scene_camera import read_start_camera
                 project.require_editable()
                 result = {"authored":read_start_camera(project.root)}
+            elif command in {"configure-scene-audio", "remove-scene-audio", "list-scene-audio"}:
+                from scene_audio import configure_audio, read_scene_audio
+                from scene_triggers import read_scene_triggers
+                if command == "list-scene-audio":
+                    result = {"cues": read_scene_audio(project.root, read_scene_triggers(project.root))}
+                elif command == "remove-scene-audio":
+                    result = configure_audio(project, options.trigger, options.phase, remove=True)
+                else:
+                    result = configure_audio(project, options.trigger, options.phase, wav=options.wav,
+                                             gain=options.gain, replace_existing=options.replace_existing)
             elif command == "configure-lighting":
                 from scene_lighting import configure_lighting
                 result = configure_lighting(project, options.profile, sunShadows=options.sun_shadows,
