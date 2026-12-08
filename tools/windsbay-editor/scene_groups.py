@@ -153,6 +153,39 @@ def create_group_variant(project, source, name, expected_source_sha256):
     return dict(group=name,path=relative,source=source,objects=[item.as_data() for item in members])
 
 
+def compare_group_templates(project, source, target, source_sha256, target_sha256):
+    if source==target:
+        raise ProjectError("Choose two different templates.")
+    require_plain(project.root/"resource",directory=True)
+    require_plain(project.root/"resource/groups",directory=True)
+
+    def members(name,digest):
+        path=project.root/relative_path(name)
+        data,raw=read_json(path)
+        if hashlib.sha256(raw).hexdigest()!=digest:
+            raise ProjectError("A template changed; refresh the browser and compare again.")
+        _,items,_=decode_group(path,data)
+        return {item.id:{**item.as_data(),"scale":item.scale} for item in items}
+
+    a,b=members(source,source_sha256),members(target,target_sha256)
+    common=a.keys() & b.keys()
+    # Report semantic fields, not whitespace or the two valid template IDs.
+    # Explicitly retain member order so order-only changes are distinguishable.
+    changes=[]
+    for name in b:
+        if name not in common:
+            continue
+        old,new=a[name],b[name]
+        fields={key:[old.get(key),new.get(key)] for key in dict.fromkeys((*old,*new))
+                if old.get(key)!=new.get(key)}
+        if fields:
+            changes.append({"object":name,"fields":fields})
+    return dict(source=source,target=target,sourceAnchor=next(iter(a)),targetAnchor=next(iter(b)),
+                added=[name for name in b if name not in a],removed=[name for name in a if name not in b],
+                changed=changes,orderChanged=[name for name in a if name in common]!=
+                                             [name for name in b if name in common])
+
+
 def restore_group_update(project,receipt):
     project.require_editable()
     relative=relative_path(receipt.name)

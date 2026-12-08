@@ -18,7 +18,7 @@ from project_model import (MAX_SCALE, MAX_SCENE_OBJECTS, MIN_SCALE, Project, Pro
 from reimport_resource import reimport
 from resource_browser import ResourceBrowser
 from resource_index import gm_info
-from scene_groups import (GroupRow, create_group_variant, make_group, place_group, place_group_series,
+from scene_groups import (GroupRow, compare_group_templates, create_group_variant, make_group, place_group, place_group_series,
                           relative_path, restore_group_update, update_group)
 from runtime_viewport import RuntimeViewport
 from resource_usage import asset_usage, binding_location
@@ -176,6 +176,75 @@ def group_update_review(plan):
         result.append("Состав и параметры не меняются; обновится запись шаблона.")
     result.append("Уже размещённые копии не изменятся.")
     return "\n".join(result)
+
+
+class GroupCompareChoice(simpledialog.Dialog):
+    def __init__(self, parent, source, names):
+        self.source, self.names = source, tuple(names)
+        super().__init__(parent, "Сравнить шаблоны")
+
+    def body(self, master):
+        ttk.Label(master, text=f"Сравнить {self.source} с:").pack(anchor="w", pady=5)
+        self.target = ttk.Combobox(master, values=self.names, state="readonly")
+        self.target.current(0)
+        self.target.pack(fill="x")
+        return self.target
+
+    def validate(self):
+        target = self.target.get()
+        if target not in self.names:
+            return False
+        self.result = target
+        return True
+
+
+def group_comparison_text(report):
+    labels = {"position":"Позиция XYZ","yawDegrees":"Поворот Y","scale":"Масштаб",
+              "model":"Модель","material":"Материал","clip":"Анимация"}
+    def display(value):
+        if value is None:
+            return chr(0x2014)
+        if isinstance(value, list):
+            return "(" + ", ".join(display(item) for item in value) + ")"
+        return f"{value:.8g}" if isinstance(value, float) else str(value)
+
+    lines = [f"{report['source']} → {report['target']}",
+             f"Точка привязки: {report['sourceAnchor']} → {report['targetAnchor']}."]
+    if report["added"]:
+        lines.append("Добавлены: " + ", ".join(report["added"]))
+    if report["removed"]:
+        lines.append("Убраны: " + ", ".join(report["removed"]))
+    if report["orderChanged"]:
+        lines.append("Изменился порядок общих объектов.")
+    for change in report["changed"]:
+        lines.extend(("", change["object"]))
+        for key,(old,new) in change["fields"].items():
+            before, after = display(old), display(new)
+            lines.append(f"  {labels.get(key,key)}: {before} → {after}")
+    if not any(report[k] for k in ("added","removed","changed","orderChanged")):
+        lines.append("Состав и параметры совпадают.")
+    return "\n".join(lines)
+
+
+class GroupCompareReport(simpledialog.Dialog):
+    def __init__(self, parent, report):
+        self.report = report
+        super().__init__(parent, "Различия шаблонов")
+
+    def body(self, master):
+        text = tk.Text(master, width=76, height=18, wrap="word")
+        scroll = ttk.Scrollbar(master, orient="vertical", command=text.yview)
+        text.configure(yscrollcommand=scroll.set)
+        text.pack(side="left", fill="both", expand=True)
+        scroll.pack(side="right", fill="y")
+        text.insert("1.0", group_comparison_text(self.report))
+        text.configure(state="disabled")
+        return text
+
+    def buttonbox(self):
+        ttk.Button(self, text="Закрыть", command=self.cancel).pack(pady=5)
+        self.bind("<Return>", self.cancel)
+        self.bind("<Escape>", self.cancel)
 
 
 class AlignmentDialog(SceneMemberDialog):
@@ -650,7 +719,8 @@ class EditorWindow:
                                                 on_update_group=self.choose_update_group,
                                                 on_restore_group=self.choose_restore_group,
                                                 can_restore_group=self.can_restore_group,
-                                                on_group_variant=self.choose_group_variant)
+                                                on_group_variant=self.choose_group_variant,
+                                                on_group_compare=self.choose_group_comparison)
         self.resource_browser.pack(fill="both", expand=True)
         self.button(assets, "Проверить сцену", self.choose_check_scene).pack(fill="x", pady=(1, 4))
 
@@ -1190,6 +1260,21 @@ class EditorWindow:
         self.resource_browser.select(result["path"])
         self.status.set(f"Вариант {result['group']} сохранён. Исходный шаблон не изменился.")
         return result
+
+    def choose_group_comparison(self, record, targets):
+        project = self.current()
+        if not targets:
+            return None
+        choice = GroupCompareChoice(self.root, record.asset_id, sorted(targets))
+        if choice.result is None:
+            return None
+        if self.current() is not project:
+            raise ProjectError("Открыт другой проект. Повторите сравнение.")
+        target = targets[choice.result]
+        report = compare_group_templates(project, record.asset_id, target.asset_id,
+                                         record.sha256, target.sha256)
+        GroupCompareReport(self.root, report)
+        return report
 
     def choose_place_group(self, record):
         project = self.current()

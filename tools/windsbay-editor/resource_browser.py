@@ -26,7 +26,8 @@ GROUPS = {
 class ResourceBrowser(ttk.Frame):
     def __init__(self, parent, on_drop=None, on_assign=None, on_reimport=None, on_import=None,
                  on_place_group=None, on_find_uses=None, on_update_group=None,
-                 on_restore_group=None, can_restore_group=None, on_group_variant=None):
+                 on_restore_group=None, can_restore_group=None, on_group_variant=None,
+                 on_group_compare=None):
         super().__init__(parent, padding=(5, 6))
         self.on_drop = on_drop
         self.on_assign = on_assign
@@ -36,6 +37,7 @@ class ResourceBrowser(ttk.Frame):
         self.on_restore_group = on_restore_group
         self.can_restore_group = can_restore_group
         self.on_group_variant = on_group_variant
+        self.on_group_compare = on_group_compare
         self.on_find_uses = on_find_uses
         self.group_editable = False
         self.index = None
@@ -111,6 +113,11 @@ class ResourceBrowser(ttk.Frame):
             self.group_variant_button = ttk.Button(self.group_panel, text='Сохранить как вариант',
                                                     command=self.request_group_variant)
             self.group_variant_button.pack(fill='x', pady=(3, 0))
+        self.group_compare_button = None
+        if on_group_compare is not None:
+            self.group_compare_button = ttk.Button(self.group_panel, text='Сравнить шаблоны',
+                                                    command=self.request_group_compare)
+            self.group_compare_button.pack(fill='x', pady=(3, 0))
         controls = ttk.Frame(self)
         self.preview_controls = controls
         controls.pack(fill='x', pady=(5, 0))
@@ -257,6 +264,18 @@ class ResourceBrowser(ttk.Frame):
         if self.can_update_group(self.selected):
             return self.call(self.on_update_group, self.selected)
 
+    def group_comparison_targets(self, record):
+        if not self.is_local_editable_group(record) or self.index is None:
+            return {}
+        return {item.asset_id:item for item in self.index.records.values()
+                if self.is_local_editable_group(item) and item.relative_path!=record.relative_path}
+
+    def request_group_compare(self):
+        if self.on_group_compare:
+            targets = self.group_comparison_targets(self.selected)
+            if targets:
+                return self.call(self.on_group_compare, self.selected, targets)
+
     def request_restore_group(self):
         if self.group_editable and self.can_restore_group and self.can_restore_group(self.selected):
             return self.call(self.on_restore_group, self.selected)
@@ -307,6 +326,9 @@ class ResourceBrowser(ttk.Frame):
         if getattr(self, "group_variant_button", None) is not None:
             eligible = self.is_local_editable_group(record)
             self.group_variant_button.configure(state='normal' if eligible else 'disabled')
+        if getattr(self, "group_compare_button", None) is not None:
+            possible = self.group_comparison_targets(record)
+            self.group_compare_button.configure(state='normal' if possible else 'disabled')
         self.group_members.set('')
         self.group_members.configure(values=())
         self.group_detail.configure(text='')
