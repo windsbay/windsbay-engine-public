@@ -219,6 +219,16 @@ def main(argv=None):
     actor.add_argument("--seconds", type=float)
     actor.add_argument("--radius", type=float, required=True)
     actor.add_argument("--cue", required=True)
+    trigger = sub.add_parser("configure-trigger", help="Author a native 3D trigger zone")
+    trigger.add_argument("project", type=Path)
+    trigger.add_argument("id")
+    trigger.add_argument("--cue", required=True)
+    trigger.add_argument("--min", dest="minimum", type=float, nargs=3, required=True, metavar=("X", "Y", "Z"))
+    trigger.add_argument("--max", dest="maximum", type=float, nargs=3, required=True, metavar=("X", "Y", "Z"))
+    trigger.add_argument("--once", action="store_true", help="Emit only the first entry until scene reload")
+    trigger.add_argument("--replace-existing", action="store_true")
+    zones = sub.add_parser("list-triggers", help="List authored trigger zones without editing the project")
+    zones.add_argument("project", type=Path)
     extension = sub.add_parser("install-extension")
     extension.add_argument("project", type=Path)
     extension.add_argument("source", type=Path)
@@ -453,6 +463,15 @@ def main(argv=None):
                     if moved:
                         project.save()
                     result={"objects":[item.as_data() for item in moved]}
+            elif command == "configure-trigger":
+                from scene_triggers import configure_trigger
+                result = configure_trigger(project,dict(id=options.id,cue=options.cue,
+                    minimum=options.minimum,maximum=options.maximum,mode="once" if options.once else "edges"),
+                    options.replace_existing)
+            elif command == "list-triggers":
+                from scene_triggers import read_scene_triggers
+                project.require_editable()
+                result = {"zones":read_scene_triggers(project.root)}
             elif command == "install-extension":
                 project.install_extension(options.source)
                 result = project.extension

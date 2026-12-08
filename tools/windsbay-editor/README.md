@@ -241,3 +241,25 @@ the incoming leg; its existing baked clip still plays. The existing
 WindsBayEditorNPCAction interaction still uses the actor's current position.
 The legacy --offset DX DZ --seconds N workflow remains a two-point patrol
 and does not emit waypoint events.
+
+
+## Native scene trigger zones
+
+Author and check a world-space box without modifying scene objects:
+
+    python -B ./editor/editor.py configure-trigger ./my-quay dock-door --cue open-door --min -1 0 -2 --max 1 2 0
+    python -B ./editor/editor.py list-triggers ./my-quay
+    python -B ./editor/editor.py check-scene ./my-quay
+
+Use --replace-existing to replace the same ID intentionally, or --once to
+emit only the first entry until scene reload. Zones are kept in
+resource/triggers/windsbay.triggers.json and travel with the exported project.
+
+A local script/extension submits the current position of one tracked subject
+using Event("WindsBayEditorTriggerPosition", "fff", x, y, z). The runtime emits
+WindsBayEditorTrigger with three strings: zone ID, cue ID and enter/exit.
+Edges mode is inclusive on all three axes and does not repeat for a stationary
+subject; overlaps are independent; initially inside counts as enter.
+Once mode emits a single enter, with no exit. An extension decides who to
+sample and what actions a cue performs. There is no automatic player hookup,
+collision, swept crossing detection, or persistent one-shot state.

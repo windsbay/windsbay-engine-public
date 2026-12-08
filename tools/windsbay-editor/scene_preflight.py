@@ -5,6 +5,7 @@ from dds_validation import dds_file_info
 from project_model import ProjectError, require_plain, validate_resource
 from resource_index import gm_info
 from scene_bindings import binding_path, build_bindings, descriptors
+from scene_triggers import TRIGGER_PATH, read_scene_triggers
 
 
 def scene_preflight(project):
@@ -73,6 +74,10 @@ def scene_preflight(project):
     # Read only assets referenced by the live scene, including baked clip frames.
     # An unused, incomplete authoring template does not invalidate this scene.
     if project.editable:
+        try:
+            read_scene_triggers(project.root)
+        except (OSError, ValueError) as error:
+            issue(None, TRIGGER_PATH, str(error))
         for obj in project.objects:
             models = [obj.model]
             bound = [binding_path(kind, value) for kind, value in

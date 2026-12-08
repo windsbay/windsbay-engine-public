@@ -767,7 +767,9 @@ class Project:
             "resources": list(self.resources), "extension": self.extension,
         }
 
-    def object_script(self, bindings=None, aliases=None):
+    def object_script(self, bindings=None, aliases=None, triggers=None):
+        from scene_triggers import TRIGGER_RUNTIME, read_scene_triggers, trigger_script_calls
+
         def number(value):
             return f"{value:.8f}"
 
@@ -775,8 +777,12 @@ class Project:
         if bindings is None:
             bindings = build_bindings(self.root, self.objects, aliases)
         bound_calls, _, clips = bindings
-        calls = []
+        if triggers is None:
+            triggers = read_scene_triggers(self.root)
+        calls = list(trigger_script_calls(triggers))
         helper = ['#include "scene_bindings.c"', ""] if bound_calls else []
+        if triggers:
+            helper.append(TRIGGER_RUNTIME)
         for item in self.objects:
             operation = "EditorSpawn"
             model = aliases.get((item.material, item.model), item.model)
@@ -823,6 +829,7 @@ class Project:
             from material_profiles import selected_aliases
             from resource_index import gm_info
             from scene_bindings import staged_descriptions
+            from scene_triggers import read_scene_triggers
 
             # All quality variants and source assets stay intact; only the
             # isolated output adds GM texture aliases to its launch script.
@@ -834,7 +841,9 @@ class Project:
             bindings = build_bindings(destination, self.objects, aliases, describe=describe)
             (destination / SCENE).write_bytes(json_bytes(self.scene_data()))
             program = destination / "program"
-            (program / "editor_objects.c").write_text(self.object_script(bindings, aliases), encoding="ascii", newline="\n")
+            triggers = read_scene_triggers(destination)
+            (program / "editor_objects.c").write_text(
+                self.object_script(bindings, aliases, triggers), encoding="ascii", newline="\n")
             if bindings[0]:
                 materialize_runtime(program)
             extension_code = "void WindsBayExtensionReady() {}\n"
