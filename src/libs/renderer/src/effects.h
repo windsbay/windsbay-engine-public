@@ -2,37 +2,31 @@
 #pragma once
 
 #include <cstdint>
-#include <d3d9.h>
-#include <d3dx9.h>
+#include <memory>
+#include <string>
+#include <string_view>
 #include <unordered_map>
 #include <vector>
-#include <string>
+
+struct IDirect3DDevice9;
+struct ID3DXEffect;
 
 class Effects final
 {
   private:
-    struct Technique
-    {
-        Technique(ID3DXEffect *fx, D3DXHANDLE handle, D3DXTECHNIQUE_DESC desc) : fx(fx), handle(handle), desc(desc)
-        {
-        }
-
-        ID3DXEffect *fx;
-        D3DXHANDLE handle;
-        D3DXTECHNIQUE_DESC desc;
-    };
+    // The opaque entry owns the SDK descriptor only in the implementation.
+    // The retired, empty FX9 table needs no new allocation at startup.
+    struct Technique;
 
     IDirect3DDevice9 *device_;
 
     std::vector<ID3DXEffect *> effects_;
-    std::unordered_map<std::string, Technique> techniques_;
+    std::unordered_map<std::string, std::unique_ptr<Technique>> techniques_;
 
     const Technique *currentTechnique_;
     uint32_t currentPass_;
 
     std::string_view debugMsg_;
-
-    inline bool ErrorHandler(HRESULT hr, const char *file, unsigned line, const char *func, const char *expr) const;
 
   public:
     Effects(Effects &) = delete;

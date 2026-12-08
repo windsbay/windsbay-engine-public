@@ -4,25 +4,42 @@
 
 #include "core.h"
 #include "hresult_diagnostic.hpp"
+#include <d3dx9.h>
+
 #include <algorithm>
 #include <climits>
 #include <iterator>
 
-#define CHECKD3DERR(expr) ErrorHandler(expr, __FILE__, __LINE__, __func__, #expr)
+struct Effects::Technique
+{
+    Technique(ID3DXEffect *fx, D3DXHANDLE handle, D3DXTECHNIQUE_DESC desc) : fx(fx), handle(handle), desc(desc)
+    {
+    }
 
-inline bool Effects::ErrorHandler(HRESULT hr, const char *file, unsigned line, const char *func, const char *expr) const
+    ID3DXEffect *fx;
+    D3DXHANDLE handle;
+    D3DXTECHNIQUE_DESC desc;
+};
+
+namespace
+{
+bool TraceEffectError(HRESULT hr, const char *file, unsigned line, const char *func, const char *expr,
+                     std::string_view debugMessage)
 {
     if (hr != D3D_OK && hr != S_FALSE)
     {
         const auto diagnostic = windsbay::DescribeHResult(hr);
-        const auto debugLength = static_cast<int>(std::min(debugMsg_.size(), static_cast<size_t>(INT_MAX)));
+        const auto debugLength = static_cast<int>(std::min(debugMessage.size(), static_cast<size_t>(INT_MAX)));
         core.Trace("[%s:%s:%u] HRESULT 0x%08lX: %s (%s) (%.*s)", file, func, line, diagnostic.code,
-                   diagnostic.message, expr, debugLength, debugMsg_.empty() ? "" : debugMsg_.data());
+                   diagnostic.message, expr, debugLength, debugMessage.empty() ? "" : debugMessage.data());
         return true;
     }
 
     return false;
 }
+} // namespace
+
+#define CHECKD3DERR(expr) TraceEffectError(expr, __FILE__, __LINE__, __func__, #expr, debugMsg_)
 
 Effects::Effects(IDirect3DDevice9 *d3dDevice) : device_(d3dDevice), currentTechnique_(nullptr), currentPass_(0u)
 {
@@ -68,7 +85,7 @@ bool Effects::begin(const std::string &techniqueName)
         return false;
     }
 
-    currentTechnique_ = &technique->second;
+    currentTechnique_ = technique->second.get();
     auto *fx = currentTechnique_->fx;
     CHECKD3DERR(fx->SetTechnique(currentTechnique_->handle));
 
@@ -113,6 +130,6 @@ ID3DXEffect *Effects::getEffectPointer(const std::string &techniqueName)
     std::transform(std::begin(techniqueName), std::end(techniqueName), std::back_inserter(name_in_lowercase), tolower);
 
     const auto technique = techniques_.find(name_in_lowercase);
-    return technique != techniques_.end() ? technique->second.fx : nullptr;
+    return technique != techniques_.end() ? technique->second->fx : nullptr;
 }
 #endif // _WIN32
