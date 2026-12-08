@@ -14,6 +14,8 @@ int wbEditorEventClip[256];
 int wbEditorEventFrame[256];
 string wbEditorEventName[256];
 int wbEditorNPCCount;
+// Zero means the project left the public external position stream in control.
+int wbEditorTriggerNPCSlot;
 int wbEditorNPCEnabled[64];
 float wbEditorNPCBaseX[64];
 float wbEditorNPCBaseZ[64];
@@ -323,5 +325,13 @@ void WBEditorTickClips()
                 Trace("WB_EDITOR_CLIP_FRAME id=" + wbEditorClipId[clip]);
             }
         }
+    }
+    // Sample exactly once after the selected patrol and any pose swap use its
+    // authoritative world transform. An unconfigured scene emits no sample.
+    if (wbEditorTriggerNPCSlot > 0)
+    {
+        clip = wbEditorTriggerNPCSlot - 1;
+        Event("WBInternalEditorNPCPosition", "fff",
+            wbEditorNPCX[clip], wbEditorNPCY[clip], wbEditorNPCZ[clip]);
     }
 }

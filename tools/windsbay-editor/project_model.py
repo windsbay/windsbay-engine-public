@@ -767,9 +767,9 @@ class Project:
             "resources": list(self.resources), "extension": self.extension,
         }
 
-    def object_script(self, bindings=None, aliases=None, triggers=None, actions=None):
+    def object_script(self, bindings=None, aliases=None, triggers=None, actions=None, *, describe=None, staged_root=None):
         from scene_actions import SCENE_ACTION_RUNTIME, read_scene_actions, scene_action_calls
-        from scene_triggers import TRIGGER_RUNTIME, read_scene_triggers, trigger_script_calls
+        from scene_triggers import TRIGGER_RUNTIME, read_scene_triggers, read_trigger_observer, trigger_script_calls
 
         def number(value):
             return f"{value:.8f}"
@@ -782,7 +782,8 @@ class Project:
             triggers = read_scene_triggers(self.root)
         if actions is None:
             actions = read_scene_actions(self.root,triggers,self.objects)
-        calls = list(trigger_script_calls(triggers))
+        _, _, observer_index = read_trigger_observer(staged_root or self.root, self.objects, describe)
+        calls = list(trigger_script_calls(triggers, observer_index))
         helper = ['#include "scene_bindings.c"', ""] if bound_calls else []
         if triggers:
             helper.append(TRIGGER_RUNTIME)
@@ -851,7 +852,8 @@ class Project:
             triggers = read_scene_triggers(destination)
             actions = read_scene_actions(destination,triggers,self.objects)
             (program / "editor_objects.c").write_text(
-                self.object_script(bindings,aliases,triggers,actions), encoding="ascii", newline="\n")
+                self.object_script(bindings, aliases, triggers, actions, describe=describe, staged_root=destination),
+                encoding="ascii", newline="\n")
             if bindings[0]:
                 materialize_runtime(program)
             extension_code = "void WindsBayExtensionReady() {}\n"

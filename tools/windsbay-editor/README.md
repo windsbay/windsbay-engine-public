@@ -288,3 +288,17 @@ This drives the native render object's transform for props and scenery;
 it does not animate skeletons, generate collision, connect a player
 controller, or persist the moved pose across loads. The initial placed
 scene and its models are not modified by authoring these actions.
+
+### Native trigger observer
+
+By default, trigger zones still receive `WindsBayEditorTriggerPosition`.
+Run `configure-trigger-observer PROJECT --npc OBJECT` to take the per-frame
+world position from one exact scene object with an authored NPC patrol.
+`list-triggers PROJECT` reports the configured observer; use
+`configure-trigger-observer PROJECT --external` to restore the previous
+external position source. This switches every zone in the current scene and
+does not modify scene transforms. In NPC mode external samples are not
+processed. Preview, preflight and export reject an unresolved observer; they
+never infer an ID or fall back silently. Trigger checks use a position sample,
+not swept collision, and no player/camera source or persisted zone state is
+introduced.

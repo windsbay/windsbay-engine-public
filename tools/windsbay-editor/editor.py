@@ -229,6 +229,11 @@ def main(argv=None):
     trigger.add_argument("--replace-existing", action="store_true")
     zones = sub.add_parser("list-triggers", help="List authored trigger zones without editing the project")
     zones.add_argument("project", type=Path)
+    observer = sub.add_parser("configure-trigger-observer", help="Select the native position source for trigger zones")
+    observer.add_argument("project", type=Path)
+    source = observer.add_mutually_exclusive_group(required=True)
+    source.add_argument("--npc", metavar="OBJECT")
+    source.add_argument("--external", action="store_true")
     action = sub.add_parser("configure-scene-action", help="Move a native scene object when a trigger changes")
     action.add_argument("project", type=Path)
     action.add_argument("trigger")
@@ -481,9 +486,13 @@ def main(argv=None):
                     minimum=options.minimum,maximum=options.maximum,mode="once" if options.once else "edges"),
                     options.replace_existing)
             elif command == "list-triggers":
-                from scene_triggers import read_scene_triggers
+                from scene_triggers import read_scene_triggers, read_trigger_observer
                 project.require_editable()
-                result = {"zones":read_scene_triggers(project.root)}
+                mode, npc, _ = read_trigger_observer(project.root, project.objects)
+                result = {"zones":read_scene_triggers(project.root), "observer":{"mode":mode, "npc":npc}}
+            elif command == "configure-trigger-observer":
+                from scene_triggers import configure_trigger_observer
+                result = configure_trigger_observer(project, options.npc)
             elif command == "configure-scene-action":
                 from scene_actions import configure_scene_action
                 result = configure_scene_action(project,dict(trigger=options.trigger,phase=options.phase,

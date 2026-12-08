@@ -7,6 +7,7 @@ from project_model import (
 )
 
 TRIGGER_PATH = "resource/triggers/windsbay.triggers.json"
+OBSERVER_PATH = "resource/triggers/windsbay.observer.json"
 MAX_TRIGGERS = 16
 _IDENTIFIER = re.compile(r"[a-z][a-z0-9_-]{0,47}")
 
@@ -77,7 +78,63 @@ def configure_trigger(project, row, replace_existing=False):
     return dict(resource=TRIGGER_PATH,zone=zone)
 
 
-def trigger_script_calls(zones):
+def _observer_index(npc_id, objects, describe):
+    # Clip slots are allocated in scene order, including non-patrolling clips.
+    for index, item in enumerate(item for item in objects if item.clip):
+        if item.id == npc_id and describe(item)[4] is not None:
+            return index
+    raise ProjectError(f"Trigger observer {npc_id!r} must be an existing object with an authored NPC patrol.")
+
+
+def read_trigger_observer(root, objects, describe=None):
+    path = root / OBSERVER_PATH
+    if existing(path.parent):
+        require_plain(root / "resource", directory=True)
+        require_plain(path.parent, directory=True)
+    if not existing(path):
+        return "external", None, None
+    data, _ = read_json(path)
+    check_version(data, "observerSchemaVersion")
+    exact_fields(data, {"observerSchemaVersion", "mode", "npc"}, OBSERVER_PATH)
+    if data["mode"] == "external" and data["npc"] is None:
+        return "external", None, None
+    npc_id = data["npc"]
+    if data["mode"] != "npc" or not isinstance(npc_id, str) or not _IDENTIFIER.fullmatch(npc_id):
+        raise ProjectError("Invalid trigger observer: select external or an exact NPC object ID.")
+    if describe is None:
+        from scene_bindings import descriptors
+        describe = lambda obj: descriptors(root, obj)
+    return "npc", npc_id, _observer_index(npc_id, objects, describe)
+
+
+def configure_trigger_observer(project, npc_id):
+    from project_model import Project
+    from scene_bindings import descriptors
+    project.require_editable()
+    path = project.root / OBSERVER_PATH
+    with locked_project(project.root):
+        saved = Project(project.root)
+        saved.require_editable()
+        require_plain(project.root / "resource", directory=True)
+        if existing(path.parent):
+            require_plain(path.parent, directory=True)
+        if npc_id is not None:
+            if not _IDENTIFIER.fullmatch(npc_id):
+                raise ProjectError("Use an exact lowercase NPC object ID.")
+            _observer_index(npc_id, saved.objects, lambda item: descriptors(saved.root, item))
+        mode = "external" if npc_id is None else "npc"
+        data = json_bytes(dict(observerSchemaVersion=1, mode=mode, npc=npc_id))
+        if existing(path) or npc_id is not None:
+            had = existing(path)
+            if had:
+                require_plain(path)
+            if not had or path.read_bytes() != data:
+                path.parent.mkdir(exist_ok=True)
+                replace_bytes(path, data, exclusive=not had)
+    return dict(mode=mode, npc=npc_id)
+
+
+def trigger_script_calls(zones, observer_index=None):
     if not zones:
         return ()
     lines = []
@@ -85,7 +142,11 @@ def trigger_script_calls(zones):
         coordinates = ", ".join(f"{n:.8f}" for n in (*row["minimum"],*row["maximum"]))
         lines.append(f'    WBEditorAddTrigger("{row["id"]}", "{row["cue"]}", {coordinates}, '
                      f'{int(row["mode"]=="once")});')
-    lines.append('    SetEventHandler("WindsBayEditorTriggerPosition", "WBEditorReadTriggerPosition", 0);')
+    event = "WindsBayEditorTriggerPosition"
+    if observer_index is not None:
+        event = "WBInternalEditorNPCPosition"
+        lines.append(f"    wbEditorTriggerNPCSlot = {observer_index + 1};")
+    lines.append(f'    SetEventHandler("{event}", "WBEditorReadTriggerPosition", 0);')
     return tuple(lines)
 
 
