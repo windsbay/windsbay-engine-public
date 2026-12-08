@@ -13,13 +13,15 @@ class LOCAL_COLLIDE
   public:
     virtual ~LOCAL_COLLIDE(){};
 
-    // clip faces into the box and returns num of faces
+    // Clip into the box specified by positive half extents and a rigid transform.
+    // Returns a face count, 0 when empty, or -1 for invalid/incomplete queries.
+    // Test-only returns 0/1 and does not retain geometry from previous boxes.
     virtual int32_t SetBox(const CVECTOR &boxSize, const CMatrix &transform, bool testOnly = false) = 0;
 
-    // returns pointer to clipped face and fills num of vertices in face
+    // Enumerates the current clipped faces in order. Pointer valid until next SetBox or destruction.
     virtual const CVECTOR *GetFace(int32_t &numVertices) = 0;
 
-    // trace a ray inside the box
+    // Nearest two-sided intersection along a finite segment, in [0,1]; 2 means miss.
     virtual float Trace(const CVECTOR &src, const CVECTOR &dst) = 0;
 };
 

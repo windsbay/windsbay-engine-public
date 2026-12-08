@@ -2,15 +2,21 @@
 
 #include "collide.h"
 
-#pragma pack(push)
-#pragma pack(1)
+#include <array>
+#include <vector>
 
 class LCOLL : public LOCAL_COLLIDE
 {
     layer_index_t layerIndex_;
-    PLANE plane[6];
-    CVECTOR boxCenter;
-    float boxRadius;
+    struct Face
+    {
+        std::array<CVECTOR, 9> vertices;
+        int32_t count;
+    };
+    static bool CollectFace(const CVECTOR *vertices, int32_t count);
+    std::vector<Face> faces_;
+    size_t cursor_ = 0;
+    bool overflow_ = false;
     COLLIDE *col;
 
   public:
@@ -35,7 +41,6 @@ class COLL : public COLLIDE
     entid_t GetObjectID() override;
 };
 
-#pragma pack(pop)
 
 // API_SERVICE_START("collide service")
 //    DECLARE_MAIN_SERVICE(COLL)

@@ -75,7 +75,8 @@ bool COLL::Clip(entity_container_cref entities, const PLANE *planes, int32_t npl
 
         if (e == exclude_num)
         {
-            auto *cob = static_cast<COLLISION_OBJECT *>(core.GetEntityPointer(eid));
+            // Query layers can also contain cameras, water, or logic entities.
+            auto *cob = dynamic_cast<COLLISION_OBJECT *>(core.GetEntityPointer(eid));
             if (cob != nullptr)
             {
                 last_trace_eid = eid;
