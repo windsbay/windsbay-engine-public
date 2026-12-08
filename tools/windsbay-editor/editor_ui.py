@@ -19,7 +19,7 @@ from reimport_resource import reimport
 from resource_browser import ResourceBrowser
 from resource_index import gm_info
 from scene_groups import (GroupRow, compare_group_templates, create_group_variant, make_group, place_group, place_group_series,
-                          relative_path, restore_group_update, update_group)
+                          relative_path, restore_group_update, template_members_in_scene, update_group)
 from runtime_viewport import RuntimeViewport
 from resource_usage import asset_usage, binding_location
 from scene_bindings import binding_path, build_bindings, descriptors
@@ -474,7 +474,7 @@ class SceneReportDialog(simpledialog.Dialog):
         self.rows.pack(side="left", fill="both", expand=True)
         scroll.pack(side="right", fill="y")
         for i, issue in enumerate(self.issues):
-            self.rows.insert("", "end", iid=str(i), values=(issue["object"] or "Проект", issue["resource"]))
+            self.rows.insert("", "end", iid=str(i), values=(issue.get("displayObject") or issue["object"] or "Проект", issue["resource"]))
         self.details = tk.StringVar()
         ttk.Label(master, textvariable=self.details, wraplength=535, justify="left").pack(anchor="w", pady=(8, 0))
         self.rows.bind("<<TreeviewSelect>>", self.show_issue)
@@ -1784,6 +1784,8 @@ class EditorWindow:
     def find_resource_uses(self, record):
         project = self.current()
         project.require_editable()
+        if record.kind == "group":
+            return self.show_group_members(project, record)
         index = self.resource_browser.index
         report = asset_usage(project, index, record.relative_path)
         labels = {"model": "Модель", "material": "Материал", "clip": "Клип"}
@@ -1800,6 +1802,33 @@ class EditorWindow:
             self.reveal_scene_issue(project, dialog.result)
         else:
             self.status.set("Связь уже изменилась. Повторите поиск использования.")
+        return report
+
+    def show_group_members(self, project, record):
+        if not self.resource_browser.is_local_editable_group(record):
+            raise ProjectError("Выберите действительный локальный шаблон.")
+        report = template_members_in_scene(project, record.asset_id, record.sha256)
+        labels = {"model":"Модель", "material":"Материал", "clip":"Анимация"}
+        rows = []
+        for member in report["members"]:
+            display = member["member"] + (" (точка привязки)" if member["anchor"] else "")
+            if member["object"] is None:
+                title, detail = "Нет объекта с таким ID", "Размещённые копии не считаются исходными объектами."
+            elif member["changedBindings"]:
+                title = "ID найден, привязки отличаются"
+                detail = "\n".join(f"{labels[key]}: {old or '—'} → {new or '—'}"
+                                   for key,(old,new) in member["changedBindings"].items())
+            else:
+                title, detail = "ID найден", "Модель, материал и анимация совпадают с шаблоном."
+            rows.append(dict(object=member["object"],displayObject=display,resource=title,detail=detail))
+        dialog = SceneReportDialog(self.root, rows, title=f"Объекты шаблона: {record.asset_id}",
+            summary="Поиск по точным ID из шаблона. Это не список размещённых копий.")
+        if dialog.result is not None and project is self.project:
+            live = template_members_in_scene(project, record.asset_id, record.sha256)
+            if any(row["object"] == dialog.result["object"] and row["object"] for row in live["members"]):
+                self.reveal_scene_issue(project, dialog.result)
+            else:
+                self.status.set("Объект больше не найден. Повторите проверку шаблона.")
         return report
 
     def reveal_scene_issue(self, project, issue):

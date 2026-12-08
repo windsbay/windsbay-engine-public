@@ -153,6 +153,29 @@ def create_group_variant(project, source, name, expected_source_sha256):
     return dict(group=name,path=relative,source=source,objects=[item.as_data() for item in members])
 
 
+def template_members_in_scene(project,name,expected_sha256):
+    project.require_editable()
+    relative=relative_path(name)
+    group=project.root/relative
+    require_plain(project.root/"resource",directory=True)
+    require_plain(group.parent,directory=True)
+    data,raw=read_json(group)
+    if hashlib.sha256(raw).hexdigest()!=expected_sha256:
+        raise ProjectError("Template changed; refresh the browser and check again.")
+    _,members,_=decode_group(group,data)
+    by_id={item.id:item for item in project.objects}
+    rows=[]
+    for i,member in enumerate(members):
+        item=by_id.get(member.id)
+        # Reusable templates save authoring IDs, not instance provenance.
+        # An instance with a prefixed ID is never mistaken for a source.
+        changed={key:[getattr(member,key),getattr(item,key)] for key in ("model","material","clip")
+                 if item is not None and getattr(member,key)!=getattr(item,key)}
+        rows.append(dict(member=member.id,object=item.id if item is not None else None,
+                         anchor=i==0,changedBindings=changed))
+    return dict(group=name,path=relative,members=rows)
+
+
 def compare_group_templates(project, source, target, source_sha256, target_sha256):
     if source==target:
         raise ProjectError("Choose two different templates.")

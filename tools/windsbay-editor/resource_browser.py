@@ -231,6 +231,8 @@ class ResourceBrowser(ttk.Frame):
             self.call(self.on_assign, self.selected)
 
     def can_find_uses(self, record):
+        if record and record.kind == 'group':
+            return bool(self.on_find_uses and self.is_local_editable_group(record))
         return bool(self.on_find_uses and self.group_editable and record
                     and record.key == record.relative_path and record.key.startswith("resource/"))
 
@@ -336,7 +338,9 @@ class ResourceBrowser(ttk.Frame):
         self.status.set('Выбери ресурс для просмотра.')
         self.assign_button.configure(state='normal' if self.on_assign and record and record.assignable else 'disabled')
         if getattr(self, "uses_button", None) is not None:
-            self.uses_button.configure(state='normal' if self.can_find_uses(record) else 'disabled')
+            usage_label = 'Объекты шаблона' if record and record.kind == 'group' else 'Где используется:'
+            self.uses_button.configure(text=usage_label,
+                                       state='normal' if self.can_find_uses(record) else 'disabled')
         self.refresh_button.configure(text='Переимпорт' if self.can_reimport(record) else 'Обновить')
         if record:
             detail = record.error or record.relative_path
