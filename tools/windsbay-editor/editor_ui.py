@@ -226,10 +226,21 @@ def group_comparison_text(report):
     return "\n".join(lines)
 
 
-class GroupCompareReport(simpledialog.Dialog):
-    def __init__(self, parent, report):
-        self.report = report
-        super().__init__(parent, "Различия шаблонов")
+class ReadOnlyTextReport(simpledialog.Dialog):
+    def __init__(self, parent, title, content):
+        self.content = content
+        previous = parent.grab_current()
+        try:
+            super().__init__(parent, title)
+        finally:
+            # Nested preview should return control to the still-open
+            # placement dialog, not make the main window active.
+            if previous is not None:
+                try:
+                    if previous.winfo_exists():
+                        previous.grab_set()
+                except tk.TclError:
+                    pass
 
     def body(self, master):
         text = tk.Text(master, width=76, height=18, wrap="word")
@@ -237,7 +248,7 @@ class GroupCompareReport(simpledialog.Dialog):
         text.configure(yscrollcommand=scroll.set)
         text.pack(side="left", fill="both", expand=True)
         scroll.pack(side="right", fill="y")
-        text.insert("1.0", group_comparison_text(self.report))
+        text.insert("1.0", self.content)
         text.configure(state="disabled")
         return text
 
@@ -245,6 +256,30 @@ class GroupCompareReport(simpledialog.Dialog):
         ttk.Button(self, text="Закрыть", command=self.cancel).pack(pady=5)
         self.bind("<Return>", self.cancel)
         self.bind("<Escape>", self.cancel)
+
+
+class GroupCompareReport(ReadOnlyTextReport):
+    def __init__(self, parent, report):
+        super().__init__(parent, "Различия шаблонов", group_comparison_text(report))
+
+
+def group_placement_requests(pose):
+    if isinstance(pose, GroupRow):
+        return pose.placements()
+    xyz, yaw, scale = pose
+    return ((None, xyz, yaw, scale),)
+
+
+def group_placement_text(items):
+    lines = [f"Новых объектов: {len(items)}. Сцена ещё не изменена."]
+    for item in items:
+        pose = f"XYZ ({item.x:.8g}, {item.y:.8g}, {item.z:.8g}); Y {item.yaw:.8g}°; масштаб {item.scale:.8g}"
+        lines.extend(("", f"{item.id}: {pose}", f"Модель: {item.model}"))
+        if item.material:
+            lines.append(f"Материал: {item.material}")
+        if item.clip:
+            lines.append(f"Анимация: {item.clip}")
+    return "\n".join(lines)
 
 
 class AlignmentDialog(SceneMemberDialog):
@@ -523,10 +558,12 @@ class SceneReportDialog(simpledialog.Dialog):
 class GroupPlacementDialog(simpledialog.Dialog):
     """Edit the anchor transform; names are allocated from the live scene."""
 
-    def __init__(self, parent, group, center, *, reference=None):
+    def __init__(self, parent, group, center, *, reference=None, preview_plan=None):
         self.group = group
         self.defaults = (*center, 0, 1)
         self.reference = reference
+        self.preview_plan = preview_plan
+        self.reviewed_pose = self.reviewed_items = None
         super().__init__(parent, "Точное размещение")
 
     def body(self, master):
@@ -553,7 +590,25 @@ class GroupPlacementDialog(simpledialog.Dialog):
                        command=self.use_reference).grid(row=9, columnspan=2, sticky="ew", padx=5, pady=(6, 0))
             ttk.Label(master, text=f"Объект: {self.reference.id}").grid(
                 row=10, columnspan=2, sticky="w", padx=5)
+        if self.preview_plan is not None:
+            ttk.Button(master, text="Предпросмотр размещения", command=self.show_placement_preview).grid(
+                row=11, columnspan=2, sticky="ew", padx=5, pady=(6, 0))
         return self.entries[0]
+
+    def show_placement_preview(self):
+        pose = self.read_placement()
+        if pose is None:
+            return None
+        try:
+            items = self.preview_plan(pose)
+        except (OSError, ValueError) as error:
+            messagebox.showerror("Предпросмотр размещения", str(error), parent=self)
+            return None
+        ReadOnlyTextReport(self, "Предпросмотр размещения", group_placement_text(items))
+        # Preview must not set self.result: closing the parent with Cancel
+        # after a successful preview is still absolutely not acceptance.
+        self.reviewed_pose, self.reviewed_items = pose, items
+        return items
 
     def use_reference(self):
         # Copy only the pose, not scale or row settings. Use a round-trip
@@ -563,7 +618,7 @@ class GroupPlacementDialog(simpledialog.Dialog):
             entry.delete(0, "end")
             entry.insert(0, repr(value))
 
-    def validate(self):
+    def read_placement(self):
         try:
             values = tuple(float(entry.get().strip().replace(",", ".")) for entry in self.entries)
             x, y, z, yaw, scale = values
@@ -580,9 +635,15 @@ class GroupPlacementDialog(simpledialog.Dialog):
                     result.placements()
         except ProjectError as error:
             messagebox.showerror("Точное размещение", str(error), parent=self)
-            return False
+            return None
         except ValueError:
             messagebox.showerror("Точное размещение", "Введите числа во все поля.", parent=self)
+            return None
+        return result
+
+    def validate(self):
+        result = self.read_placement()
+        if result is None:
             return False
         self.result = result
         return True
@@ -1300,22 +1361,28 @@ class EditorWindow:
         x, z = self.camera_center
         selected = getattr(self, "selection", None)
         reference = next((item for item in project.objects if item.id == selected), None)
-        if reference is None:
-            dialog = GroupPlacementDialog(self.root, record.asset_id, (x, 0.64, z))
-        else:
-            dialog = GroupPlacementDialog(self.root, record.asset_id, (x, 0.64, z), reference=reference)
+        def preview(pose):
+            if self.current() is not project:
+                raise ProjectError("Открыт другой проект. Повторите размещение.")
+            return place_group_series(project, record.asset_id, group_placement_requests(pose), dry_run=True)
+
+        dialog = GroupPlacementDialog(self.root, record.asset_id, (x, 0.64, z),
+                                      reference=reference, preview_plan=preview)
         if dialog.result is None:
             return None
         if self.current() is not project:
             raise ProjectError("Открыт другой проект. Повторите размещение.")
-        if isinstance(dialog.result, GroupRow):
-            items = place_group_series(project, record.asset_id, dialog.result.placements())
-            self.selection = items[0].id
-            self.refresh()
-            self.status.set(f"Ряд из {dialog.result.count} экземпляров. Объектов: {len(items)}.")
-            return items
-        position, yaw, scale = dialog.result
-        return self.place_template(project, record.asset_id, position, yaw, scale)
+        pose = dialog.result
+        expected = dialog.reviewed_items if getattr(dialog, "reviewed_pose", None) == pose else None
+        items = place_group_series(project, record.asset_id, group_placement_requests(pose),
+                                   expected_objects=expected)
+        self.selection = items[0].id
+        self.refresh()
+        if isinstance(pose, GroupRow):
+            self.status.set(f"Ряд из {pose.count} экземпляров. Объектов: {len(items)}.")
+        else:
+            self.status.set(f"Группа {record.asset_id} размещена. Объектов: {len(items)}.")
+        return items
 
     def place_template(self, project, group, position, yaw=0, scale=1):
         # Numeric placement and drag both commit the entire group in one undo step.

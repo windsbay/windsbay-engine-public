@@ -274,7 +274,7 @@ def place_group(project,name,prefix,position,yaw=0,scale=1):
     return place_group_series(project,name,((prefix,position,yaw,scale),))
 
 
-def place_group_series(project,name,placements,*,dry_run=False):
+def place_group_series(project,name,placements,*,dry_run=False,expected_objects=None):
     """Plan all instances before one scene change (or return the plan only)."""
     project.require_editable()
     relative=relative_path(name)
@@ -320,6 +320,9 @@ def place_group_series(project,name,placements,*,dry_run=False):
     # Check inherited assets and scene-wide clip/event budgets for the whole
     # series before any instance becomes visible or adds an undo record.
     build_bindings(project.root,combined)
+    result=tuple(created)
+    if expected_objects is not None and result!=expected_objects:
+        raise ProjectError("Placement changed. Open the preview again before placing this group.")
     if not dry_run:
         project.change(combined)
-    return tuple(created)
+    return result
