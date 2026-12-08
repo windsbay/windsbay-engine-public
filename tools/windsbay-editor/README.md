@@ -302,3 +302,18 @@ processed. Preview, preflight and export reject an unresolved observer; they
 never infer an ID or fall back silently. Trigger checks use a position sample,
 not swept collision, and no player/camera source or persisted zone state is
 introduced.
+
+### Native environment lighting
+
+Open the scene's lighting dialog or run:
+    python editor.py configure-lighting PROJECT dusk --sun-shadows --contact-shadows --harbor-water --harbor-shore
+    python editor.py show-lighting PROJECT
+
+The dialog and CLI save the scene profile and exact options, without rewriting
+the source engine.ini or object placements. When no profile has been authored,
+existing engine.ini behavior is preserved. Native viewport captures, preview and
+portable exports apply the authored configuration on a staged copy. The renderer
+supports legacy, day, dusk, day-low, overcast and coastal-day. Legacy disallows
+extra features; harbor shore requires harbor water. These settings configure the
+existing renderer; they are not a time-of-day simulation or a new water model,
+and water features do not add water geometry to a dry scene.

@@ -229,6 +229,16 @@ def main(argv=None):
     trigger.add_argument("--replace-existing", action="store_true")
     zones = sub.add_parser("list-triggers", help="List authored trigger zones without editing the project")
     zones.add_argument("project", type=Path)
+    from scene_lighting import PROFILES
+    lighting = sub.add_parser("configure-lighting", help="Author native D3D11 environment lighting")
+    lighting.add_argument("project", type=Path)
+    lighting.add_argument("profile", choices=PROFILES)
+    lighting.add_argument("--sun-shadows", action="store_true")
+    lighting.add_argument("--contact-shadows", action="store_true")
+    lighting.add_argument("--harbor-water", action="store_true")
+    lighting.add_argument("--harbor-shore", action="store_true")
+    show = sub.add_parser("show-lighting", help="Read the authored D3D11 environment settings")
+    show.add_argument("project", type=Path)
     observer = sub.add_parser("configure-trigger-observer", help="Select the native position source for trigger zones")
     observer.add_argument("project", type=Path)
     source = observer.add_mutually_exclusive_group(required=True)
@@ -490,6 +500,15 @@ def main(argv=None):
                 project.require_editable()
                 mode, npc, _ = read_trigger_observer(project.root, project.objects)
                 result = {"zones":read_scene_triggers(project.root), "observer":{"mode":mode, "npc":npc}}
+            elif command == "configure-lighting":
+                from scene_lighting import configure_lighting
+                result = configure_lighting(project, options.profile, sunShadows=options.sun_shadows,
+                    contactShadows=options.contact_shadows, harborWater=options.harbor_water,
+                    harborShore=options.harbor_shore)
+            elif command == "show-lighting":
+                from scene_lighting import read_lighting
+                project.require_editable()
+                result = {"authored":read_lighting(project.root)}
             elif command == "configure-trigger-observer":
                 from scene_triggers import configure_trigger_observer
                 result = configure_trigger_observer(project, options.npc)

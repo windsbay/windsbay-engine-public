@@ -805,6 +805,7 @@ class EditorWindow:
             godot_menu.add_command(label=label, command=lambda callback=action: self.invoke(callback))
         godot_button.configure(menu=godot_menu)
         godot_button.pack(side="left")
+        self.button(tools, "\u0421\u0432\u0435\u0442\u2026", self.choose_lighting).pack(side="left", padx=(6, 0))
 
         body = ttk.Frame(self.root, padding=(17, 0, 17, 0))
         body.pack(fill="both", expand=True)
@@ -1040,6 +1041,50 @@ class EditorWindow:
         path = filedialog.askdirectory(parent=self.root, title="Папка с windsbay.project.json")
         if path and self.ask_dirty():
             self.open_project(path)
+
+    def choose_lighting(self):
+        from scene_lighting import PROFILES, configure_lighting, read_lighting
+        if self.project is None:
+            return
+        self.project.require_editable()
+        if self.runtime_viewport.busy:
+            raise ValueError("D3D11: wait for the current capture before changing lighting.")
+        project = self.project
+        current = read_lighting(project.root)
+        dialog = tk.Toplevel(self.root)
+        dialog.title("\u041e\u0441\u0432\u0435\u0449\u0435\u043d\u0438\u0435 D3D11")
+        dialog.transient(self.root)
+        panel = ttk.Frame(dialog, padding=16)
+        panel.pack(fill="both", expand=True)
+        profile = tk.StringVar(dialog, value=current["profile"] if current else "legacy")
+        ttk.Label(panel, text=("\u041d\u0430\u0441\u0442\u0440\u043e\u0439\u043a\u0438 \u0438\u0437 engine.ini"
+                               if current is None else "\u041f\u0440\u043e\u0444\u0438\u043b\u044c \u0441\u0446\u0435\u043d\u044b")).pack(anchor="w")
+        combo = ttk.Combobox(panel, textvariable=profile, values=PROFILES, state="readonly")
+        combo.pack(fill="x", pady=(4, 8))
+        check = {}
+        for key, label in (("sunShadows", "\u0421\u043e\u043b\u043d\u0435\u0447\u043d\u044b\u0435 \u0442\u0435\u043d\u0438"),
+                           ("contactShadows", "\u041a\u043e\u043d\u0442\u0430\u043a\u0442\u043d\u044b\u0435 \u0442\u0435\u043d\u0438"),
+                           ("harborWater", "\u0412\u043e\u0434\u0430"),
+                           ("harborShore", "\u041f\u0440\u0438\u0431\u0440\u0435\u0436\u043d\u0430\u044f \u0437\u043e\u043d\u0430")):
+            check[key] = tk.BooleanVar(dialog, value=bool(current and current[key]))
+            ttk.Checkbutton(panel, text=label, variable=check[key]).pack(anchor="w")
+
+        def apply():
+            try:
+                configure_lighting(project, profile.get(), **{key: flag.get() for key, flag in check.items()})
+            except (OSError, ValueError) as error:
+                messagebox.showerror("D3D11", str(error), parent=dialog)
+                return
+            dialog.destroy()
+            self.runtime_viewport.invalidate()
+            if self.runtime_viewport.active:
+                self.runtime_viewport.refresh()
+
+        ttk.Button(panel, text="\u041f\u0440\u0438\u043c\u0435\u043d\u0438\u0442\u044c", command=apply).pack(side="left", pady=(12, 0))
+        ttk.Button(panel, text="\u041e\u0442\u043c\u0435\u043d\u0430", command=dialog.destroy).pack(side="left", pady=(12, 0), padx=6)
+        dialog.bind("<Escape>", lambda _: dialog.destroy())
+        dialog.grab_set()
+        combo.focus_set()
 
     def select_godot(self, reselect=False):
         if self.godot_executable is None or reselect:
