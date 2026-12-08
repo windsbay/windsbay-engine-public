@@ -3,7 +3,9 @@
 #include "effects.h"
 
 #include "core.h"
-#include <DxErr.h>
+#include "hresult_diagnostic.hpp"
+#include <algorithm>
+#include <climits>
 #include <iterator>
 
 #define CHECKD3DERR(expr) ErrorHandler(expr, __FILE__, __LINE__, __func__, #expr)
@@ -12,8 +14,10 @@ inline bool Effects::ErrorHandler(HRESULT hr, const char *file, unsigned line, c
 {
     if (hr != D3D_OK && hr != S_FALSE)
     {
-        core.Trace("[%s:%s:%d] %s: %s (%s) (%.*s)", file, func, line, DXGetErrorString(hr), DXGetErrorDescription(hr),
-                   expr, debugMsg_.size(), debugMsg_.data());
+        const auto diagnostic = windsbay::DescribeHResult(hr);
+        const auto debugLength = static_cast<int>(std::min(debugMsg_.size(), static_cast<size_t>(INT_MAX)));
+        core.Trace("[%s:%s:%u] HRESULT 0x%08lX: %s (%s) (%.*s)", file, func, line, diagnostic.code,
+                   diagnostic.message, expr, debugLength, debugMsg_.empty() ? "" : debugMsg_.data());
         return true;
     }
 

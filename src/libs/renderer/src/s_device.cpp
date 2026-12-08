@@ -20,7 +20,7 @@
 #ifdef _WIN32
 #include "d3d11_geometry.hpp"
 #include "gpu_frame_timer.h"
-#include <DxErr.h>
+#include "hresult_diagnostic.hpp"
 #include <corecrt_io.h>
 #else
 #include <unistd.h>
@@ -507,7 +507,8 @@ inline bool ErrorHandler(HRESULT hr, const char *file, unsigned line, const char
     if (hr != D3D_OK)
     {
 #ifdef _WIN32
-        core.Trace("[%s:%s:%d] %s: %s (%s)", file, func, line, DXGetErrorStringA(hr), DXGetErrorDescriptionA(hr), expr);
+        const auto diagnostic = windsbay::DescribeHResult(hr);
+        core.Trace("[%s:%s:%u] HRESULT 0x%08lX: %s (%s)", file, func, line, diagnostic.code, diagnostic.message, expr);
 #else
         core.Trace("[%s:%s:%d] (%s)", file, func, line, expr);
 #endif
