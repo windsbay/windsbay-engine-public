@@ -1,6 +1,7 @@
 #include "ship_lights.h"
 
 #include <algorithm>
+#include <cstring>
 
 #include "math3d.h"
 #include "shared/messages.h"
@@ -201,7 +202,7 @@ void ShipLights::AddFlare(VAI_OBJBASE *pObject, bool bLight, MODEL *pModel, cons
 
     aLights.push_back(ShipLight{});
     ShipLight *pL = &aLights.back();
-    memcpy(m, label.m, sizeof(m));
+    std::memcpy(m.m, label.m, sizeof(m.m));
 
     pL->pNode = nullptr;
     pL->vPos = m.Pos();

@@ -18,8 +18,8 @@ if (WIN32)
     set_source_files_properties("${CMAKE_CURRENT_SOURCE_DIR}/src/gpu_frame_timer.cpp"
         PROPERTIES HEADER_FILE_ONLY TRUE)
 
-    # Legacy renderer-facing structs/FVF and inline math still need the DirectX
-    # headers, not the Conan package's D3DX9/DxErr/DXGUID link interface.
-    target_include_directories(renderer SYSTEM PUBLIC
+    # Only the FX9 implementation needs the old D3DX SDK. Do not propagate
+    # its include path through the native renderer's compatibility API.
+    set_property(SOURCE src/effects.cpp APPEND PROPERTY INCLUDE_DIRECTORIES
         "$<TARGET_PROPERTY:directx,INTERFACE_INCLUDE_DIRECTORIES>")
 endif()

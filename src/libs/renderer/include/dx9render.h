@@ -2,9 +2,6 @@
 
 #include <cstdint>
 #include <d3d9.h>
-#ifdef _WIN32
-#include <d3dx9.h>
-#endif
 #include <string_view>
 
 #include "entity.h"
@@ -13,6 +10,12 @@
 #include "storm_assert.h"
 #include "types3d.h"
 #include "utf8.h"
+
+#ifdef _WIN32
+// The compatibility interface only returns an opaque effect pointer.
+// Code that dereferences it must include the legacy SDK explicitly.
+struct ID3DXEffect;
+#endif
 
 #define FONT_DEFAULT 0
 

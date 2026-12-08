@@ -66,50 +66,6 @@ HRESULT ResolveMultisampledSurface(IDirect3DDevice9 *device, IDirect3DSurface9 *
     return device->StretchRect(source, nullptr, resolved.get(), nullptr, D3DTEXF_NONE);
 }
 
-#ifdef _WIN32 // Screenshot
-D3DXIMAGE_FILEFORMAT GetScreenshotFormat(const std::string &fmt)
-{
-    if (fmt == "bmp")
-    {
-        return D3DXIFF_BMP;
-    }
-    if (fmt == "jpg")
-    {
-        return D3DXIFF_JPG;
-    }
-    if (fmt == "tga")
-    {
-        return D3DXIFF_TGA;
-    }
-    if (fmt == "png")
-    {
-        return D3DXIFF_PNG;
-    }
-    if (fmt == "dds")
-    {
-        return D3DXIFF_DDS;
-    }
-    if (fmt == "ppm")
-    {
-        return D3DXIFF_PPM;
-    }
-    if (fmt == "dib")
-    {
-        return D3DXIFF_DIB;
-    }
-    if (fmt == "hdr")
-    {
-        return D3DXIFF_HDR;
-    }
-    if (fmt == "pfm")
-    {
-        return D3DXIFF_PFM;
-    }
-
-    return D3DXIFF_FORCE_DWORD;
-}
-#endif
-
 void InvokeEntitiesLostRender()
 {
     core.ForEachEntity([](entptr_t entity_ptr) { entity_ptr->ProcessStage(Entity::Stage::lost_render); });
@@ -625,20 +581,17 @@ bool DX9RENDER::Init()
         // bPostProcessEnabled = ini->GetInt(0, "PostProcess", 0) == 1;
         bPostProcessEnabled = false; //~!~
 
+#ifdef _WIN32
+        // Native readback writes its actual PPM format; the retired DX9
+        // image-format setting has no role in the Windows capture path.
+        diagnosticCaptureCountdown = std::max<int32_t>(0, ini->GetInt(nullptr, "diagnostic_capture_frame", 0));
+        diagnosticScriptCapturesRemaining = ini->GetInt(nullptr, "diagnostic_script_capture", 0) == 1 ? 12 : 0;
+#else
         // screenshot format and extension
         ini->ReadString(nullptr, "screenshot_format", str, sizeof(str), "jpg");
         screenshotExt = str;
         std::ranges::transform(screenshotExt, screenshotExt.begin(),
                                [](const unsigned char c) { return std::tolower(c); });
-#ifdef _WIN32 // Screenshot
-        diagnosticCaptureCountdown = std::max<int32_t>(0, ini->GetInt(nullptr, "diagnostic_capture_frame", 0));
-        diagnosticScriptCapturesRemaining = ini->GetInt(nullptr, "diagnostic_script_capture", 0) == 1 ? 12 : 0;
-        screenshotFormat = GetScreenshotFormat(str);
-        if (screenshotFormat == D3DXIFF_FORCE_DWORD)
-        {
-            screenshotExt = "jpg";
-            screenshotFormat = D3DXIFF_JPG;
-        }
 #endif
 
         bShowFps = ini->GetInt(nullptr, "show_fps", 0) == 1;

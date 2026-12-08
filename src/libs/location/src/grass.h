@@ -15,6 +15,11 @@
 #include "grs.h"
 #include "vma.hpp"
 
+#ifdef _WIN32
+// The retained FX9 grass implementation owns its D3DX types.
+#include <d3dx9.h>
+#endif
+
 #define MSG_GRASS_LOAD_DATA 40666
 #define MSG_GRASS_SET_TEXTURE 41666
 #define MSG_GRASS_SET_PARAM 42666

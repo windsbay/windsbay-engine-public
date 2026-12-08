@@ -755,9 +755,9 @@ bool AIShipCannonController::ScanShipForCannons()
                 {
                     bort.aCannons.emplace_back();
                     AICannon *pCannon = &bort.aCannons.back();
-                    const CMatrix m;
-                    memcpy(m, label.m, sizeof(m));
-                    bort.fOurBortFireHeight += m.Pos().y;
+                    // Same translation-Y element as CMatrix::Pos().y, without a
+                    // D3DX-backed conversion or a write through a const matrix.
+                    bort.fOurBortFireHeight += label.m[3][1];
                     pCannon->Init(GetAIShip(), GetAIShip()->GetShipEID(), label);
 
                     char buf[512];

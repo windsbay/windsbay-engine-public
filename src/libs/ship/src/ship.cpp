@@ -1,6 +1,7 @@
 #include "ship.h"
 
 #include <chrono>
+#include <cstring>
 
 #include "ai_flow_graph.h"
 #include "character.h"
@@ -1393,7 +1394,7 @@ void SHIP::FakeFire(const char *sBort, float fRandTime)
                 CMatrix m;
                 CMatrix mNode = pNode->glob_mtx;
                 CMatrix mRot;
-                memcpy(m, label.m, sizeof(m));
+                std::memcpy(m.m, label.m, sizeof(m.m));
 
                 vPos = m.Pos();
                 vCurPos = mNode * vPos;

@@ -625,10 +625,9 @@ private:
 
     std::stack<RenderTarget> stRenderTarget;
 
-#ifdef _WIN32 // Screenshot
-    D3DXIMAGE_FILEFORMAT screenshotFormat;
-#endif
+#ifndef _WIN32
     std::string screenshotExt;
+#endif
 
     bool TextureLoad(int32_t texid);
     bool TextureLoadUsingD3DX(const char *path, int32_t texid);
