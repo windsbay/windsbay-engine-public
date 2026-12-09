@@ -768,7 +768,7 @@ class Project:
         }
 
     def object_script(self, bindings=None, aliases=None, triggers=None, actions=None, *, describe=None, staged_root=None):
-        from scene_actions import SCENE_ACTION_RUNTIME, read_scene_actions, scene_action_calls
+        from scene_actions import compile_scene_action_runtime, read_scene_actions, scene_action_calls
         from scene_audio import AUDIO_RUNTIME, audio_script_calls, read_scene_audio
         from scene_clip_transitions import read_rows as animation_transition_rows
         from npc_scene_actions import read_npc_actions
@@ -793,8 +793,9 @@ class Project:
         helper = ['#include "scene_bindings.c"', ""] if bound_calls else []
         if triggers:
             helper.append(TRIGGER_RUNTIME)
+        conditions = any("requiresFlag" in row for row in actions)
         if actions or npc_actions:
-            helper.append(SCENE_ACTION_RUNTIME)
+            helper.append(compile_scene_action_runtime(conditions))
         for item in self.objects:
             operation = "EditorSpawn"
             model = aliases.get((item.material, item.model), item.model)
@@ -832,7 +833,7 @@ class Project:
                 "",
             ])
         from scene_lifecycle import lifecycle_script
-        return "\n".join([*helper, lifecycle_script(calls, clips, bool(triggers), bool(actions or npc_actions), bool(audio_cues))])
+        return "\n".join([*helper, lifecycle_script(calls, clips, bool(triggers), bool(actions or npc_actions), bool(audio_cues), conditions=conditions)])
 
     def materialize(self, destination):
         destination.mkdir()

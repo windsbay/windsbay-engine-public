@@ -419,3 +419,26 @@ in progress when publishing, no archive is installed: reopen, review, and retry.
 Save and ZIP publication use the same short project lock. An arbitrary external
 program ignoring that lock is not excluded, and this is not multi-file source
 versioning; asset and runtime checks retain their existing scope.
+
+### Named prerequisites for native trigger actions
+
+`configure-scene-action PROJECT ZONE enter OBJECT ... --requires-flag supply-reported`
+gates one existing transform on a project-provided named flag. It only supports
+retriable `edges` zones, not `once`. Omitting the option preserves ordinary
+behavior; replacing an action without the option intentionally removes the gate.
+Only the conditioned transform is gated, not other actions, audio, cue or clip
+subscribers. A flag change never replays an edge; leave and re-enter or wait for
+the next applicable edge. Setting false does not start/undo an already committed
+animation. This field is optional in the stock action schema-v1; older editor
+builds reject a descriptor containing it rather than silently bypassing it.
+
+A project script in an opted-in scene can publish validated authoritative state
+with `WBEditorSetActionCondition(flag, WBEditorActionConditionEpoch(), value)`.
+Only documented IDs and 0/1 values are accepted; the return value is the number
+of configured actions matched (0 for unknown, invalid, stale or inactive). Every
+new scene generation begins fail-closed and must be explicitly rehydrated after
+load. This is native authoring glue, not a save format or a trust boundary
+between a project and its own scripts. A scene without this feature has no added
+script API, so also remove the project script calls when removing its final
+condition. Stock static paired exports still exclude the action/trigger sidecars.
+Signal Supply projects a verified existing quest state into the flag.

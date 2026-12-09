@@ -122,7 +122,13 @@ void SignalSupplyRestoreVisual()
 {
     // Pure state projection, also used on a fresh load. Sound has a separate
     // edge; restarting a completed checkpoint never awards or chimes again.
-    if (sampleProgress == 3)
+    int filed;
+    filed = 0;
+    if (sampleProgress == 3 && sampleBlocked == 0) filed = 1;
+    // The trigger alone is not proof of filing. Publish only validated
+    // authoritative progress from the commit or native read.
+    WBEditorSetActionCondition("supply-reported", WBEditorActionConditionEpoch(), filed);
+    if (filed != 0)
         Event("WindsBayEditorTriggerPosition", "fff", 20.0, 0.0, 0.0);
     else Event("WindsBayEditorTriggerPosition", "fff", 40.0, 0.0, 0.0);
 }
@@ -191,6 +197,25 @@ void SignalSupplyInteract()
     Trace("SIGNAL_REFERENCE saved progress=3 slot=4 count=1");
 }
 
+void SignalSupplySceneLifecycle()
+{
+    string phase;
+    int generation;
+    int count;
+    phase = GetEventData();
+    generation = GetEventData();
+    count = GetEventData();
+    if (phase != "loaded" || generation != WBEditorActionConditionEpoch()) return;
+    sampleProgress = SignalSupplyLoad();
+    sampleBlocked = 0;
+    if (sampleProgress < 0)
+    {
+        sampleProgress = 0;
+        sampleBlocked = 1;
+    }
+    SignalSupplyRestoreVisual();
+}
+
 void WindsBayExtensionReady()
 {
     sampleProgress = SignalSupplyLoad();
@@ -207,5 +232,6 @@ void WindsBayExtensionReady()
     if (sampleBlocked != 0) SignalSupplyHud("Use a dedicated empty reference instance, not another save folder.");
     SignalSupplyRestoreVisual();
     SetEventHandler("WindsBayEditorRequestInteract", "SignalSupplyInteract", 0);
+    SetEventHandler("WindsBayEditorSceneLifecycle", "SignalSupplySceneLifecycle", 0);
     Trace("SIGNAL_REFERENCE ready progress=" + sampleProgress + " blocked=" + sampleBlocked);
 }

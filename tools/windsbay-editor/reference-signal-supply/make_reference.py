@@ -9,6 +9,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+from types import SimpleNamespace
 import wave
 
 HERE = Path(__file__).resolve().parent
@@ -16,7 +17,7 @@ EDITOR = HERE.parent
 sys.path.insert(0,str(EDITOR))
 from bake_actor import encode_gm
 from project_export import _plain_path
-from project_model import json_bytes
+from project_model import MANIFEST, Project, json_bytes, read_json, stage_empty
 from resource_index import gm_info
 
 IDENTITY = "windsbay-signal-supply-reference"
@@ -109,8 +110,9 @@ def author(project):
     for name,x in (("confirmation",10),("report-filed",20)):
         call("configure-trigger",project,name,"--cue",name,"--min",x-.4,-.4,-.4,"--max",x+.4,.4,.4)
     for edge,x,z,yaw in (("enter",-1.2,-2.85,65),("exit",-1.2,-1.95,0)):
+        condition = ("--requires-flag","supply-reported") if edge == "enter" else ()
         call("configure-scene-action",project,"report-filed",edge,"gate","--position",x,0,z,
-             "--yaw",yaw,"--scale",1,"--seconds",.24)
+             "--yaw",yaw,"--scale",1,"--seconds",.24,*condition)
     call("configure-clip-transition",project,"beacon","report-filed","reference_live")
     call("configure-scene-audio",project,"confirmation","enter","--wav",sound,"--gain",.2)
     call("configure-start-camera",project,"--position",0,2.8,6,"--yaw",180,"--pitch",25,"--distance",6)
@@ -131,7 +133,12 @@ def main():
         parser.error("Choose a destination that does not exist.")
     with tempfile.TemporaryDirectory(prefix=".signal-supply-",dir=dest.parent) as temporary:
         project=Path(temporary)/"project"
-        call("new",project,"--id",IDENTITY,"--empty")
+        # Public source omits the optional binary quay sample. Use the same
+        # empty-skeleton whitelist as the stock editor, with no sample assets.
+        template=EDITOR/"template"
+        manifest,_=read_json(template/MANIFEST)
+        stage_empty(SimpleNamespace(root=template,manifest={**manifest,"id":IDENTITY}),project,water=False)
+        Project(project).require_editable()
         inspection=author(project)
         if not inspection["ok"]:
             raise RuntimeError("The authored reference did not pass the native editor preflight.")

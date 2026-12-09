@@ -4,7 +4,7 @@ import re
 _HANDLER = re.compile(r'    SetEventHandler\("([A-Za-z]+)", "([A-Za-z]+)", 0\);')
 
 
-def lifecycle_script(calls, clips, triggers, actions, audio=False):
+def lifecycle_script(calls, clips, triggers, actions, audio=False, *, conditions=False):
     spawn, handlers = [], []
     for line in calls:
         match = _HANDLER.fullmatch(line)
@@ -51,7 +51,10 @@ def lifecycle_script(calls, clips, triggers, actions, audio=False):
                   f"    if (wbSceneActive != 0) {handler}();", "}"]
     registrations = "\n".join(f'    SetEventHandler("{event}", "WBEditorLive{handler}", 0);'
                                for event, handler in handlers)
-    return "\n".join([*lines, _LIFECYCLE.replace("    // SCENE_DISPATCHERS", registrations)])
+    lines.append(_LIFECYCLE.replace("    // SCENE_DISPATCHERS", registrations))
+    if conditions:
+        lines.append(_CONDITION_API)
+    return "\n".join(lines)
 
 
 def release_entities(array, count):
@@ -127,3 +130,21 @@ int SpawnEditorObjects()
 """
 
 
+
+
+_CONDITION_API = """
+// A named prerequisite is a projection from authoritative project state, not
+// a persisted value of its own. New generations are initialized to false.
+int WBEditorActionConditionEpoch()
+{
+    if (wbSceneActive == 0) return 0;
+    return wbSceneEpoch;
+}
+
+int WBEditorSetActionCondition(string flag, int generation, int value)
+{
+    if (wbSceneActive == 0 || generation != wbSceneEpoch) return 0;
+    if (value != 0 && value != 1) return 0;
+    return WBEditorApplyActionCondition(flag, value);
+}
+"""

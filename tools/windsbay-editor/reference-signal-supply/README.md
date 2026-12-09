@@ -10,7 +10,7 @@ From tools/windsbay-editor in a checkout of WindsBay, using a fresh authoring di
     py -3 -B editor.py inspect D:/work/SignalSupply
     py -3 -B editor.py check-scene D:/work/SignalSupply
 
-The recipe calls the same stock editor commands as a manual author: new --empty, add, create-material, bind, configure-trigger, configure-scene-action, configure-clip-transition, configure-scene-audio, configure-start-camera, configure-lighting and install-extension. It stops if the destination already exists. Open the new authoring project with editor.py gui, if desired. No Godot, Blender, private project, network access, installed game or engine source change is required.
+The recipe calls the same stock editor commands as a manual author: the stock empty-scene skeleton (no binary quay sample needed), add, create-material, bind, configure-trigger, configure-scene-action, configure-clip-transition, configure-scene-audio, configure-start-camera, configure-lighting and install-extension. It stops if the destination already exists. Open the new authoring project with editor.py gui, if desired. No Godot, Blender, private project, network access, installed game or engine source change is required.
 
 Use an independently available, compatible Windows x64 D3D11 Release directory and the stock Start WindsBay Project.ps1 launcher accepted by the existing editor. The source recipe does not obtain or distribute those runtime dependencies.
 
@@ -31,3 +31,9 @@ Create a **new or empty instance directory** the first time. Reuse only that ref
 - Geometry poses, DDS pixels, effect declaration and PCM tone are generated from source here. No other game's asset, personal file, external image or audio is used. The sample source is distributed under the repository's LICENSE.txt; the procedure does not change FMOD or other dependency terms.
 
 This is one bounded reference, not generalized save slots, a level-streaming demo, a visible manual acceptance, Windows 11 coverage, or a 1.0 release.
+
+The gate's enter action additionally requires the named `supply-reported`
+prerequisite. A trigger edge alone does not open it. The reference publishes
+the flag only after successful native commit or an independently validated read;
+reopening or reloading after a saved report is silent. The flag itself is not
+stored; the existing native quest record remains the source of truth.

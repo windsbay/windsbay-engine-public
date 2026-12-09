@@ -307,6 +307,7 @@ def main(argv=None):
     action.add_argument("--yaw", type=float, required=True)
     action.add_argument("--scale", type=float, required=True)
     action.add_argument("--seconds", type=float, required=True)
+    action.add_argument("--requires-flag", help="Require a live project-supplied milestone flag")
     action.add_argument("--replace-existing", action="store_true")
     actions = sub.add_parser("list-scene-actions", help="List authored trigger actions")
     actions.add_argument("project", type=Path)
@@ -658,9 +659,11 @@ def main(argv=None):
                 result = {"actions":read_npc_actions(project.root, project.objects)}
             elif command == "configure-scene-action":
                 from scene_actions import configure_scene_action
-                result = configure_scene_action(project,dict(trigger=options.trigger,phase=options.phase,
-                    object=options.object,position=options.position,yawDegrees=options.yaw,scale=options.scale,
-                    seconds=options.seconds),options.replace_existing)
+                row = dict(trigger=options.trigger,phase=options.phase,object=options.object,
+                           position=options.position,yawDegrees=options.yaw,scale=options.scale,seconds=options.seconds)
+                if options.requires_flag is not None:
+                    row["requiresFlag"] = options.requires_flag
+                result = configure_scene_action(project,row,options.replace_existing)
             elif command == "list-scene-actions":
                 from scene_actions import read_scene_actions
                 from scene_triggers import read_scene_triggers

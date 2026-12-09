@@ -1,6 +1,7 @@
 """Compile authored trigger actions into native interpolated scene transforms."""
 
 import math
+import re
 from project_model import (
     ProjectError, check_version, exact_fields, existing, json_bytes,
     locked_project, parse_object, read_json, replace_bytes, require_plain,
@@ -9,16 +10,24 @@ from scene_triggers import read_scene_triggers
 
 ACTION_PATH = "resource/triggers/windsbay.actions.json"
 MAX_ACTIONS = 32
+_FLAG = re.compile(r"[a-z][a-z0-9_-]{0,47}")
 
 
 def parse_action(row, zones, objects):
     if not isinstance(row,dict):
         raise ProjectError("A scene action must be an object.")
-    exact_fields(row,{"trigger","phase","object","position","yawDegrees","scale","seconds"},ACTION_PATH)
+    fields = {"trigger","phase","object","position","yawDegrees","scale","seconds"}
+    exact_fields(row, fields | ({"requiresFlag"} if "requiresFlag" in row else set()), ACTION_PATH)
     if not isinstance(row["trigger"],str) or row["trigger"] not in zones:
         raise ProjectError("Scene action references an unknown trigger.")
     if row["phase"] not in ("enter","exit") or (row["phase"]=="exit" and zones[row["trigger"]]=="once"):
         raise ProjectError("Scene actions use enter/exit; a once zone has no exit action.")
+    if "requiresFlag" in row:
+        flag = row["requiresFlag"]
+        if not isinstance(flag, str) or not _FLAG.fullmatch(flag):
+            raise ProjectError("Action prerequisites require a lowercase flag ID of at most 48 characters.")
+        if zones[row["trigger"]] != "edges":
+            raise ProjectError("A prerequisite needs an edges trigger so a denied action can be retried.")
     obj = objects.get(row["object"]) if isinstance(row["object"],str) else None
     if obj is None or obj.clip:
         raise ProjectError("Scene action target must be an existing static scene object (no animation clip).")
@@ -98,8 +107,13 @@ def scene_action_calls(actions, objects, npc_actions=()):
             values = ", ".join(f"{n:.8f}" for n in (item.x,item.y,item.z,math.radians(item.yaw),item.scale))
             lines.append(f"    WBEditorInitActionPose({i}, {values});")
     slots = {item.id:i for i,item in enumerate(objects)}
+    flags = any("requiresFlag" in row for row in actions)
+    def initialize_condition(flag=""):
+        if flags:
+            lines.append(f'    WBEditorInitActionCondition("{flag}");')
     for row in actions:
         values = ", ".join(f"{n:.8f}" for n in (*row["position"],math.radians(row["yawDegrees"]),row["scale"],row["seconds"]))
+        initialize_condition(row.get("requiresFlag", ""))
         lines.append(f'    WBEditorAddSceneAction("{row["trigger"]}", "{row["phase"]}", {slots[row["object"]]}, {values});')
     for row in npc_actions:
         at = slots[row["object"]]
@@ -110,6 +124,7 @@ def scene_action_calls(actions, objects, npc_actions=()):
         # authored transform, not today's transient runtime position.
         for phase, pose in (("npc-open", opened), ("npc-close", closed)):
             values = ", ".join(f"{n:.8f}" for n in pose)
+            initialize_condition()
             lines.append(f'    WBEditorAddSceneAction("{row["npc"]}", "{phase}", {at}, {values});')
     if actions:
         lines.append('    SetEventHandler("WindsBayEditorTrigger", "WBEditorReadSceneAction", 0);')
@@ -278,3 +293,52 @@ void WBEditorTickSceneActions()
     }
 }
 """
+
+
+# Only condition-enabled projects acquire the extra arrays/native script API.
+# Unguarded authored projects keep their previous generated script byte for byte.
+_ACTION_CONDITION_RUNTIME = """
+string wbActionCondition[32];
+int wbActionConditionValue[32];
+
+void WBEditorInitActionCondition(string flag)
+{
+    if (wbActionCount >= 32) return;
+    wbActionCondition[wbActionCount] = flag;
+    wbActionConditionValue[wbActionCount] = 0;
+}
+
+int WBEditorApplyActionCondition(string flag, int value)
+{
+    int slot;
+    int changed;
+    if (flag == "") return 0;
+    for (slot = 0; slot < wbActionCount; slot++)
+    {
+        if (wbActionCondition[slot] == flag)
+        {
+            wbActionConditionValue[slot] = value;
+            changed++;
+        }
+    }
+    return changed;
+}
+
+int WBEditorAllowAction(int slot)
+{
+    if (wbActionCondition[slot] == "" || wbActionConditionValue[slot] == 1) return 1;
+    Trace("WB_EDITOR_ACTION_BLOCKED trigger=" + wbActionZone[slot] + " flag=" + wbActionCondition[slot]);
+    return 0;
+}
+"""
+
+
+def compile_scene_action_runtime(conditions):
+    if not conditions:
+        return SCENE_ACTION_RUNTIME
+    return SCENE_ACTION_RUNTIME.replace(
+        "void WBEditorReadSceneAction()", _ACTION_CONDITION_RUNTIME + "\nvoid WBEditorReadSceneAction()",
+    ).replace(
+        "if (wbActionZone[slot] == zone && wbActionPhase[slot] == phase)",
+        "if (wbActionZone[slot] == zone && wbActionPhase[slot] == phase && WBEditorAllowAction(slot) != 0)",
+    )
