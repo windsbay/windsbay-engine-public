@@ -299,6 +299,9 @@ def main(argv=None):
     lighting.add_argument("profile", choices=PROFILES)
     lighting.add_argument("--sun-direction", type=float, nargs=3, metavar=("X", "Y", "Z"),
                           help="author one above-horizon D3D11 directional source; requires direct-only rendering")
+    lighting.add_argument("--point-light", type=float, nargs=8,
+                          metavar=("X", "Y", "Z", "RADIUS", "R", "G", "B", "INTENSITY"),
+                          help="author one world-space direct-only D3D11 point light (linear RGB)")
     lighting.add_argument("--sun-shadows", action="store_true")
     lighting.add_argument("--contact-shadows", action="store_true")
     lighting.add_argument("--harbor-water", action="store_true")
@@ -686,7 +689,8 @@ def main(argv=None):
                 from scene_lighting import configure_lighting
                 result = configure_lighting(project, options.profile, sunShadows=options.sun_shadows,
                     contactShadows=options.contact_shadows, harborWater=options.harbor_water,
-                    harborShore=options.harbor_shore, sun_direction=options.sun_direction)
+                    harborShore=options.harbor_shore, sun_direction=options.sun_direction,
+                    point_light=options.point_light)
             elif command == "show-lighting":
                 from scene_lighting import read_lighting
                 project.require_editable()

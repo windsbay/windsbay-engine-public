@@ -9,6 +9,7 @@ from project_model import (
 LIGHTING_PATH = "resource/environment/windsbay.lighting.json"
 PROFILES = ("legacy", "day", "dusk", "day-low", "overcast", "coastal-day")
 SUN_KEY = "d3d11_sun_direction"
+POINT_KEY = "d3d11_point_light"
 FEATURES = {
     "sunShadows": "d3d11_shadows",
     "contactShadows": "d3d11_contact_shadows",
@@ -16,7 +17,7 @@ FEATURES = {
     "harborShore": "d3d11_harbor_shore",
 }
 OWNED = re.compile(rb"^[ \t]*(?:" + b"|".join(key.encode("ascii") for key in
-                   ("d3d11_lighting", SUN_KEY, *FEATURES.values())) + rb")[ \t]*=", re.I)
+                   ("d3d11_lighting", SUN_KEY, POINT_KEY, *FEATURES.values())) + rb")[ \t]*=", re.I)
 
 
 def validated_lighting(data):
@@ -24,6 +25,8 @@ def validated_lighting(data):
     fields = {"lightingSchemaVersion", "profile", *FEATURES}
     if "sunDirection" in data:
         fields.add("sunDirection")
+    if "pointLight" in data:
+        fields.add("pointLight")
     exact_fields(data, fields, LIGHTING_PATH)
     if data["profile"] not in PROFILES:
         raise ProjectError("Unsupported native D3D11 lighting profile.")
@@ -41,6 +44,22 @@ def validated_lighting(data):
                 not all(type(v) in (float, int) and -1 <= v <= 1 for v in sun) or
                 sun[1] < 0.001 or sum(v * v for v in sun) < 0.00001):
             raise ProjectError("Sun direction needs three finite X,Y,Z within [-1,1], pointing above the horizon.")
+    if "pointLight" in data:
+        if data["profile"] == "legacy" or any(data[field] for field in FEATURES):
+            raise ProjectError("Authored point light requires a non-legacy direct-only lighting profile.")
+        light = data["pointLight"]
+        if not isinstance(light, dict):
+            raise ProjectError("Point light needs position, radius, linearRgb and intensity.")
+        exact_fields(light, {"position", "radius", "linearRgb", "intensity"}, LIGHTING_PATH)
+        def number(value, lo, hi):
+            return type(value) in (float, int) and lo <= value <= hi
+        for key, lo, hi in (("position", -1000, 1000), ("linearRgb", 0, 1)):
+            values = light[key]
+            if not isinstance(values, list) or len(values) != 3 or not all(number(v, lo, hi) for v in values):
+                raise ProjectError(f"Point light {key} needs three finite values within [{lo},{hi}].")
+        if (max(light["linearRgb"]) < .001 or not number(light["radius"], .1, 100)
+                or not number(light["intensity"], .01, 8)):
+            raise ProjectError("Point light needs nonblack linear RGB, radius .1..100 and intensity .01..8.")
     return data
 
 
@@ -55,11 +74,16 @@ def read_lighting(root):
     return validated_lighting(data)
 
 
-def configure_lighting(project, profile, *, sun_direction=None, **features):
+def configure_lighting(project, profile, *, sun_direction=None, point_light=None, **features):
     project.require_editable()
     data = dict(lightingSchemaVersion=1, profile=profile, **features)
     if sun_direction is not None:
         data["sunDirection"] = sun_direction
+    if point_light is not None:
+        if not isinstance(point_light, (list, tuple)) or len(point_light) != 8:
+            raise ProjectError("Point light requires X Y Z radius R G B intensity.")
+        data["pointLight"] = dict(position=list(point_light[:3]), radius=point_light[3],
+                                  linearRgb=list(point_light[4:7]), intensity=point_light[7])
     data = validated_lighting(data)
     target = project.root / LIGHTING_PATH
     with locked_project(project.root):
@@ -89,6 +113,10 @@ def apply_staged_lighting(root):
     if "sunDirection" in data:
         # Preserve numeric precision and give the native bootstrap one complete value.
         keys.append((SUN_KEY, ",".join(format(value, ".9g") for value in data["sunDirection"])))
+    if "pointLight" in data:
+        point = data["pointLight"]
+        values = (*point["position"], point["radius"], *point["linearRgb"], point["intensity"])
+        keys.append((POINT_KEY, ",".join(format(value, ".9g") for value in values)))
     # Replace managed global keys only on the staged copy; leave named sections,
     # other settings and their comments untouched. Re-staging an export is stable.
     lines = []

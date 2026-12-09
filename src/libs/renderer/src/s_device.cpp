@@ -660,6 +660,15 @@ bool DX9RENDER::Init()
         ini->ReadString(nullptr, "d3d11_lighting", str, sizeof(str), "legacy");
         const auto lighting = windsbay::graphics::ParseLightingPreset(str);
         char authoredDirection[128]{};
+        char authoredPoint[256]{};
+        const bool pointAuthored = ini->ReadString(nullptr, "d3d11_point_light", authoredPoint, sizeof(authoredPoint), "");
+        if (pointAuthored &&
+            (authoredPoint[0] == '\0' || lighting == windsbay::graphics::LightingPreset::Legacy ||
+             ini->GetInt(nullptr, "d3d11_shadows", 0) != 0 ||
+             ini->GetInt(nullptr, "d3d11_contact_shadows", 0) != 0 ||
+             ini->GetInt(nullptr, "d3d11_water", 0) != 0 ||
+             ini->GetInt(nullptr, "d3d11_harbor_shore", 0) != 0))
+            throw std::invalid_argument("Authored point light requires non-legacy direct-only lighting and a complete value");
         if (ini->ReadString(nullptr, "d3d11_sun_direction", authoredDirection, sizeof(authoredDirection), ""))
         {
             if (lighting == windsbay::graphics::LightingPreset::Legacy ||
@@ -669,11 +678,13 @@ bool DX9RENDER::Init()
                 ini->GetInt(nullptr, "d3d11_harbor_shore", 0) != 0)
                 throw std::invalid_argument("Authored sun direction requires non-legacy direct only lighting");
             const auto sun = windsbay::graphics::ParseSunDirection(authoredDirection);
-            d3d11Geometry->SetLightingPreset(lighting, &sun);
+            d3d11Geometry->SetLightingPreset(lighting, &sun, authoredPoint);
             spdlog::info("WB_D3D11_AUTHORED_SUN x={} y={} z={}", sun.x, sun.y, sun.z);
         }
         else
-            d3d11Geometry->SetLightingPreset(lighting);
+            d3d11Geometry->SetLightingPreset(lighting, nullptr, authoredPoint);
+        if (pointAuthored)
+            spdlog::info("WB_D3D11_AUTHORED_POINT direct-only coordinatesRadiusLinearRGBIntensity={}", authoredPoint);
         d3d11Geometry->EnableTextureMips(ini->GetInt(nullptr, "d3d11_texture_mips", 0) != 0);
         const bool shadows = lighting != windsbay::graphics::LightingPreset::Legacy &&
                              ini->GetInt(nullptr, "d3d11_shadows", 0) != 0;

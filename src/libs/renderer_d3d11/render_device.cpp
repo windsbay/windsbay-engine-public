@@ -62,6 +62,8 @@ cbuffer FrameLight : register(b2) {
     float exposureScale;
     float4 skyIrradiance;
     float4 groundIrradiance;
+    float4 pointPositionRadius; // W=0 is the unchanged disabled path.
+    float4 pointColorIntensity; // Author values are linear RGB and bounded intensity.
 };
 cbuffer SkyTransform : register(b3) {
     row_major float4x4 inverseSkyViewProjection;
@@ -336,6 +338,15 @@ float4 ps(VertexOut input) : SV_Target {
             irradiance *= ContactVisibility(input.worldPoint, n);
         const float facing = saturate(dot(n, sunDirection));
         irradiance += sunRadiance * facing * SunVisibility(input.worldPoint, n);
+        [branch] if (pointPositionRadius.w > 0) {
+            const float3 towardLamp = pointPositionRadius.xyz - input.worldPoint;
+            const float distance2 = dot(towardLamp, towardLamp);
+            const float radius2 = pointPositionRadius.w * pointPositionRadius.w;
+            const float soften = saturate(1.0 - distance2 / radius2);
+            const float lambert = saturate(dot(n, towardLamp * rsqrt(max(distance2, 1e-8))));
+            // Smooth finite influence. No local shadow term is invented.
+            irradiance += pointColorIntensity.rgb * (pointColorIntensity.w * lambert * soften * soften);
+        }
         float3 rgb = decodeSRGB(input.color.rgb) * decodeSRGB(sampled.rgb) * irradiance * exposureScale;
         // WB-RM-1502: first material-lighting slice; tone map lit surfaces only. HUD is unchanged.
         return float4(encodeSRGB(rgb / (1.0 + rgb)), input.color.a * sampled.a);
@@ -374,8 +385,10 @@ struct LightConstants
     float exposureScale;
     DirectX::XMFLOAT4 skyIrradiance;
     DirectX::XMFLOAT4 groundIrradiance;
+    DirectX::XMFLOAT4 pointPositionRadius;
+    DirectX::XMFLOAT4 pointColorIntensity;
 };
-static_assert(sizeof(LightConstants) == 64);
+static_assert(sizeof(LightConstants) == 96);
 constexpr UINT ShadowResolution = 1024;
 struct ShadowConstants
 {
@@ -941,11 +954,53 @@ DirectX::XMFLOAT3 ParseSunDirection(std::string_view value)
     return normalized;
 }
 
-void RenderDevice::SetLightingPreset(LightingPreset preset, const DirectX::XMFLOAT3 *authoredSun)
+namespace
+{
+std::array<float, 8> ParsePointLight(std::string_view value)
+{
+    const auto invalid = [] {
+        return std::invalid_argument("d3d11_point_light requires finite X,Y,Z within [-1000,1000], radius [.1,100], nonblack linear RGB [0,1] and intensity [.01,8]");
+    };
+    if (value.empty() || value.size() > 192)
+        throw invalid();
+    std::array<float, 8> values{};
+    for (size_t i = 0; i < values.size(); ++i)
+    {
+        const auto comma = value.find(',');
+        if ((i + 1 == values.size()) != (comma == std::string_view::npos))
+            throw invalid();
+        const auto part = value.substr(0, comma);
+        const auto last = part.data() + part.size();
+        const auto parsed = std::from_chars(part.data(), last, values[i], std::chars_format::general);
+        // Reject nonfinite magnitudes even when the Release build uses /fp:fast.
+        if (parsed.ec != std::errc{} || parsed.ptr != last ||
+            (std::bit_cast<uint32_t>(values[i]) & 0x7fffffffu) > std::bit_cast<uint32_t>(1000.f))
+            throw invalid();
+        if (comma != std::string_view::npos)
+            value.remove_prefix(comma + 1);
+    }
+    const auto [x, y, z, radius, r, g, b, intensity] = values;
+    if (radius < 0.1f || radius > 100.f || r < 0.f || r > 1.f || g < 0.f || g > 1.f ||
+        b < 0.f || b > 1.f || std::max({r, g, b}) < 0.001f || intensity < 0.01f || intensity > 8.f)
+        throw invalid();
+    return values;
+}
+}
+
+void RenderDevice::SetLightingPreset(LightingPreset preset, const DirectX::XMFLOAT3 *authoredSun,
+                                     std::string_view authoredPoint)
 {
     if (preset == LightingPreset::Legacy && authoredSun)
         throw std::invalid_argument("d3d11_sun_direction requires a non-legacy lighting preset");
     LightConstants data{};
+    if (!authoredPoint.empty())
+    {
+        if (preset == LightingPreset::Legacy)
+            throw std::invalid_argument("d3d11_point_light requires a non-legacy lighting preset");
+        const auto [x, y, z, radius, r, g, b, intensity] = ParsePointLight(authoredPoint);
+        data.pointPositionRadius = {x, y, z, radius};
+        data.pointColorIntensity = {r, g, b, intensity};
+    }
     if (preset != LightingPreset::Legacy)
     {
         const bool dusk = preset == LightingPreset::Dusk;

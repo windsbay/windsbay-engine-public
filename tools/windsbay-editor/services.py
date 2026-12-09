@@ -25,6 +25,7 @@ TEMPLATE = HERE / "template"
 _MASK50 = b"WB_D3D11_MASK50"
 _NATIVE_MARKERS = (b"WB_D3D11_BACKEND", b"WB_D3D11_GAME", b"WB_D3D11_FRAME")
 _AUTHORED_SUN = b"WB_D3D11_AUTHORED_SUN"
+_AUTHORED_POINT = b"WB_D3D11_AUTHORED_POINT"
 _PAIR_CHECKPOINT = b"WindsBayReadPairCheckpoint"
 _CHECKPOINT_DECLARATION = re.compile(rb'(?m)^[ \t]*#libriary[ \t]+"WINDSBAY_PAIR_CHECKPOINT_SCRIPT_LIBRARY"[ \t]*\r?$')
 _NATIVE_FRAME = re.compile(r"WB_D3D11_FRAME draws=([1-9]\d*)\s+[^\r\n]*\bdx9_loaded=0\b")
@@ -38,7 +39,7 @@ def defaults():
     return HERE.parent / "runtime", HERE.parent / "launcher" / "Start WindsBay Project.ps1"
 
 
-def require_native_runtime(executable, *, authored_sun=False, pair_checkpoint=False, mask50=False):
+def require_native_runtime(executable, *, authored_sun=False, authored_point=False, pair_checkpoint=False, mask50=False):
     """Check release compatibility before starting a process; not a signature check."""
     executable = Path(executable)
     if not executable.is_file():
@@ -56,6 +57,8 @@ def require_native_runtime(executable, *, authored_sun=False, pair_checkpoint=Fa
             pending = set(_NATIVE_MARKERS)
             if authored_sun:
                 pending.add(_AUTHORED_SUN)
+            if authored_point:
+                pending.add(_AUTHORED_POINT)
             if pair_checkpoint:
                 pending.add(_PAIR_CHECKPOINT)
             if mask50:
@@ -73,6 +76,8 @@ def require_native_runtime(executable, *, authored_sun=False, pair_checkpoint=Fa
                 raise ProjectError("This D3D11 runtime does not support WindsBayMask50; choose a current runtime.")
             if pair_checkpoint and _PAIR_CHECKPOINT in pending and not pending.intersection(_NATIVE_MARKERS):
                 raise ProjectError("This D3D11 runtime does not support native pair checkpoints; choose a current runtime.")
+            if authored_point and _AUTHORED_POINT in pending and not pending.intersection(_NATIVE_MARKERS):
+                raise ProjectError("This D3D11 runtime does not support authored point light; choose a current runtime.")
             if authored_sun and pending == {_AUTHORED_SUN}:
                 raise ProjectError("This D3D11 runtime does not support authored sun direction; choose a current runtime.")
     raise ProjectError("Несовместимый runtime: нужен Windows x64 WindsBay с Direct3D 11. DX9 не запускается.")
@@ -81,6 +86,22 @@ def require_native_runtime(executable, *, authored_sun=False, pair_checkpoint=Fa
 def scene_uses_authored_sun(root):
     from scene_lighting import read_lighting
     return "sunDirection" in (read_lighting(root) or {})
+
+
+def scene_uses_authored_point(root):
+    from scene_lighting import read_lighting
+    light = read_lighting(root)
+    if light is not None:
+        return "pointLight" in light
+    # Guard explicit standalone project INI settings as well as future authored files.
+    path = root / "engine.ini"
+    require_plain(path)
+    for line in path.read_bytes().removeprefix(b"\xef\xbb\xbf").splitlines():
+        if line.lstrip().startswith(b"["):
+            break
+        if re.match(rb"^[ \t]*d3d11_point_light[ \t]*=", line, re.I):
+            return True
+    return False
 
 
 def scene_uses_pair_checkpoint(project):
@@ -164,8 +185,9 @@ def launch(project, release, launcher, instance, diagnostic=False, *, adapter="h
     launcher = Path(launcher).absolute()
     release = Path(release).absolute()
     authored_sun = scene_uses_authored_sun(project.root)
+    authored_point = scene_uses_authored_point(project.root)
     mask50 = scene_uses_mask50(project)
-    origin = require_native_runtime(release / "engine.exe", authored_sun=authored_sun, mask50=mask50)
+    origin = require_native_runtime(release / "engine.exe", authored_sun=authored_sun, authored_point=authored_point, mask50=mask50)
     if not launcher.is_file():
         raise ProjectError("Не найден Start WindsBay Project.ps1. Укажи --launcher.")
     shell = shutil.which("pwsh")
@@ -180,6 +202,9 @@ def launch(project, release, launcher, instance, diagnostic=False, *, adapter="h
         if scene_uses_authored_sun(stage) and not authored_sun:
             require_native_runtime(origin, authored_sun=True)
             authored_sun = True
+        if scene_uses_authored_point(stage) and not authored_point:
+            require_native_runtime(origin, authored_point=True)
+            authored_point = True
         if not mask50 and scene_uses_mask50(Project(stage)):
             require_native_runtime(origin, mask50=True)
             mask50 = True
@@ -202,7 +227,7 @@ def launch(project, release, launcher, instance, diagnostic=False, *, adapter="h
     executable = Path(details["Executable"])
     # The launcher may copy the binary. Verify the actual target before starting.
     if executable.resolve() != origin.resolve():
-        require_native_runtime(executable, authored_sun=authored_sun, mask50=mask50)
+        require_native_runtime(executable, authored_sun=authored_sun, authored_point=authored_point, mask50=mask50)
     configure_native_backend(scene / "engine.ini", adapter)
     temp_dir = str(scene / "temp")
     environment = {**os.environ, "WINDSBAY_PROFILE_DIR": details["ProfileDirectory"],
@@ -273,9 +298,10 @@ def export(project, release, launcher, destination, *, alternate_scene=None):
         from scene_pair import read_alternate
         pair = read_alternate(project, alternate_scene)
     authored_sun = scene_uses_authored_sun(project.root)
+    authored_point = scene_uses_authored_point(project.root)
     mask50 = scene_uses_mask50(project)
     release_executable = require_native_runtime(Path(release) / "engine.exe", authored_sun=authored_sun,
-                                                pair_checkpoint=checkpoint, mask50=mask50)
+                                                authored_point=authored_point, pair_checkpoint=checkpoint, mask50=mask50)
     destination = outside(project, destination)
     require_plain(destination.parent, directory=True)
     with tempfile.TemporaryDirectory(prefix="windsbay-export-", dir=destination.parent) as temp:
@@ -288,10 +314,12 @@ def export(project, release, launcher, destination, *, alternate_scene=None):
         if staged_checkpoint and (pair is None or len(project.id) > 64):
             raise ProjectError("Native pair checkpoints require a paired export and a project ID of at most 64 characters.")
         staged_sun = scene_uses_authored_sun(stage)
+        staged_point = scene_uses_authored_point(stage)
         staged_mask = scene_uses_mask50(staged)
-        if (staged_sun and not authored_sun) or (staged_checkpoint and not checkpoint) or (staged_mask and not mask50):
+        if ((staged_sun and not authored_sun) or (staged_point and not authored_point)
+                or (staged_checkpoint and not checkpoint) or (staged_mask and not mask50)):
             require_native_runtime(release_executable, authored_sun=staged_sun,
-                                   pair_checkpoint=staged_checkpoint, mask50=staged_mask)
+                                   authored_point=staged_point, pair_checkpoint=staged_checkpoint, mask50=staged_mask)
         if pair is not None:
             from scene_pair import materialize_pair
             materialize_pair(stage, pair)

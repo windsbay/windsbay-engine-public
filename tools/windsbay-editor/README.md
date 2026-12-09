@@ -548,3 +548,21 @@ use-toggle into a hold-key interaction, persist time or add a new quest.
 Once zones and use-toggle do not accept dwell. Omit the option for the original
 immediate edges behavior. Older editors reject the optional descriptor field
 rather than silently treating it as immediate.
+
+### Authored native point light (Windows D3D11)
+
+    python -B editor.py configure-lighting PROJECT day --point-light -1 1 2 3 1 0.62 0.4 2
+    python -B editor.py check-scene PROJECT
+
+Provide world position X/Y/Z, radius in authored scene units, linear RGB and
+intensity. One optional point light is added to the existing non-legacy lit
+geometry pass at startup. It is zero beyond its radius, falls off smoothly,
+and illuminates faces toward the source. It doesn't light unlit surfaces, the
+sky, HUD or water, and casts no shadows. Initially configure only direct-only
+presets without sun/contact shadows or harbor water/shore. Positions are
+bounded to [-1000,1000], radius .1..100, RGB [0,1] with a nonblack channel,
+and intensity .01..8. Omit the option for the original preset with no local
+light. Staging adds the validated property only to the detached engine.ini;
+preview/export requires a D3D11 runtime with this feature, including an
+explicit project INI setting. No older binary, runtime pin or deployment is
+qualified by the source feature.

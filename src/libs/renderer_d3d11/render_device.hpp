@@ -75,7 +75,8 @@ class RenderDevice
         UINT width, UINT height, DXGI_FORMAT format, std::span<const D3D11_SUBRESOURCE_DATA> levels);
     void UpdateHudTexture(HudTexture &hud, UINT width, UINT height, const void *pixels);
     void Begin(uint32_t background = 0xff3d638a);
-    void SetLightingPreset(LightingPreset preset, const DirectX::XMFLOAT3 *authoredSun = nullptr);
+    void SetLightingPreset(LightingPreset preset, const DirectX::XMFLOAT3 *authoredSun = nullptr,
+                           std::string_view authoredPoint = {});
     void DrawSky(const DirectX::XMMATRIX &view, const DirectX::XMMATRIX &projection);
     bool BeginSunShadow(const DirectX::XMFLOAT3 &center, float span);
     void DrawShadow(const Mesh &mesh, const DirectX::XMMATRIX &world);
