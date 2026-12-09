@@ -8,6 +8,21 @@
 #include "types3d.h"
 #include "vma.hpp"
 
+enum class LocalContactStatus : uint8_t { unavailable, miss, hit };
+
+struct LocalContact
+{
+    LocalContactStatus status = LocalContactStatus::unavailable;
+    entid_t owner = invalid_entity;
+    float fraction = 2.0f;
+};
+
+// One engine-thread query against current layer membership and world-space BSP.
+// A hit contains the full-width owner and matching fraction; a miss/failed
+// query never carries a prior owner. Do not retain as an ownership lease.
+LocalContact QueryLocalContact(layer_index_t layer, const CVECTOR &halfExtents, const CMatrix &box,
+                               const CVECTOR &src, const CVECTOR &dst);
+
 class LOCAL_COLLIDE
 {
   public:

@@ -164,6 +164,7 @@ bool LCOLL::CollectFace(const CVECTOR *vertices, int32_t count)
     }
     Face face{};
     face.count = count;
+    face.owner = query.collectingOwner_;
     std::copy_n(vertices, count, face.vertices.begin());
     query.faces_.push_back(face);
     return true;
@@ -171,7 +172,13 @@ bool LCOLL::CollectFace(const CVECTOR *vertices, int32_t count)
 
 int32_t LCOLL::SetBox(const CVECTOR &size, const CMatrix &transform, bool testOnly)
 {
+    return CollectBox(size, transform, testOnly, false);
+}
+
+int32_t LCOLL::CollectBox(const CVECTOR &size, const CMatrix &transform, bool testOnly, bool trackOwner)
+{
     faces_.clear();
+    collectingOwner_ = invalid_entity;
     cursor_ = 0;
     overflow_ = false;
     const std::array<CVECTOR, 3> axes{transform.Vx(), transform.Vy(), transform.Vz()};
@@ -201,8 +208,27 @@ int32_t LCOLL::SetBox(const CVECTOR &size, const CMatrix &transform, bool testOn
                          center, radius, nullptr, nullptr, 0) ? 1 : 0;
 
     CollectScope sink(this);
-    col->Clip(entities, planes.data(), static_cast<int32_t>(planes.size()),
-              center, radius, CollectFace, nullptr, 0);
+    if (trackOwner)
+    {
+        // Bind metadata before the actual geometric callback. The legacy
+        // service's global GetObjectID is intentionally neither read nor set.
+        for (const auto owner : entities)
+        {
+            if (owner == invalid_entity)
+                continue;
+            auto *object = dynamic_cast<COLLISION_OBJECT *>(core.GetEntityPointer(owner));
+            if (!object)
+                continue;
+            collectingOwner_ = owner;
+            object->Clip(planes.data(), static_cast<int32_t>(planes.size()), center, radius, CollectFace);
+            if (overflow_)
+                break;
+        }
+        collectingOwner_ = invalid_entity;
+    }
+    else
+        col->Clip(entities, planes.data(), static_cast<int32_t>(planes.size()),
+                  center, radius, CollectFace, nullptr, 0);
     // Do not return an arbitrary partial query if the bounded sink filled up.
     if (overflow_)
     {
@@ -237,4 +263,42 @@ float LCOLL::Trace(const CVECTOR &src, const CVECTOR &dst)
             nearest = std::min(nearest, TriangleHit(start, delta, length, face.vertices[0], face.vertices[i],
                                                    face.vertices[i + 1]));
     return static_cast<float>(nearest);
+}
+
+LocalContact LCOLL::Contact(const CVECTOR &halfExtents, const CMatrix &box, const CVECTOR &src, const CVECTOR &dst)
+{
+    if (!Bounded(src) || !Bounded(dst))
+        return {};
+    const DVECTOR start(src.x, src.y, src.z);
+    const auto delta = DVECTOR(dst.x, dst.y, dst.z) - start;
+    const auto length = std::sqrt(delta | delta);
+    if (!(length > 0) || CollectBox(halfExtents, box, false, true) < 0)
+        return {};
+
+    double nearest = Miss;
+    entid_t owner = invalid_entity;
+    for (const auto &face : faces_)
+        for (auto i = 1; i + 1 < face.count; ++i)
+        {
+            const auto t = TriangleHit(start, delta, length, face.vertices[0], face.vertices[i],
+                                       face.vertices[i + 1]);
+            // Compare unrounded distances. Equal hits use a stable full-width ID tie-breaker.
+            if (t != Miss && (t < nearest || (t == nearest && face.owner < owner)))
+            {
+                nearest = t;
+                owner = face.owner;
+            }
+        }
+    if (owner == invalid_entity)
+        return {LocalContactStatus::miss, invalid_entity, Miss};
+    return {LocalContactStatus::hit, owner, static_cast<float>(nearest)};
+}
+
+LocalContact QueryLocalContact(layer_index_t layer, const CVECTOR &halfExtents, const CMatrix &box,
+                               const CVECTOR &src, const CVECTOR &dst)
+{
+    if (layer >= LayerCount || !core.GetService("coll"))
+        return {};
+    LCOLL query(layer);
+    return query.Contact(halfExtents, box, src, dst);
 }
