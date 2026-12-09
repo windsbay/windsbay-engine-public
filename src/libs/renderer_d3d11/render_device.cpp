@@ -48,6 +48,8 @@ cbuffer DrawData : register(b0) {
     uint waterSurface;
     uint waterShore;
     float4 waterEye;
+    uint alphaMask;
+    uint3 alphaMaskPadding;
 };
 cbuffer SkinData : register(b1) {
     row_major float4x4 bones[128];
@@ -321,6 +323,10 @@ float4 ps(VertexOut input) : SV_Target {
     if (waterSurface != 0)
         return HarborWater(input);
     float4 sampled = baseColor.Sample(baseSampler, input.uv);
+    // Stock cutout: the tested texel writes neither color nor camera depth.
+    // Keep ordinary opaque material shading and blending unchanged.
+    if (alphaMask != 0)
+        clip(sampled.a - 0.5);
     if (unlit != 0)
         return input.color * sampled;
     if (sceneLighting != 0) {
@@ -348,8 +354,10 @@ struct Constants
     uint32_t waterSurface;
     uint32_t waterShore;
     DirectX::XMFLOAT4 waterEye;
+    uint32_t alphaMask;
+    uint32_t alphaMaskPadding[3];
 };
-static_assert(sizeof(Constants) == 160);
+static_assert(sizeof(Constants) == 176);
 struct ContactConstants
 {
     DirectX::XMFLOAT4X4 inverseViewProjection;
@@ -1185,12 +1193,14 @@ void RenderDevice::SetSkin(std::span<const DirectX::XMFLOAT4X4> joints)
 }
 
 void RenderDevice::BindDraw(const DirectX::XMMATRIX &world, const DirectX::XMMATRIX &viewProjection,
-                            ID3D11ShaderResourceView *texture, bool unlit, const DirectX::XMFLOAT3 *waterEye, bool authoredShore)
+                            ID3D11ShaderResourceView *texture, bool unlit, const DirectX::XMFLOAT3 *waterEye,
+                            bool authoredShore, bool alphaMask)
 {
     Constants data{};
     XMStoreFloat4x4(&data.world, world);
     XMStoreFloat4x4(&data.viewProjection, viewProjection);
     data.unlit = unlit ? 1 : 0;
+    data.alphaMask = alphaMask ? 1 : 0;
     data.waterSurface = waterEye ? 1 : 0;
     data.waterShore = waterEye && authoredShore ? 1 : 0;
     if (waterEye)
@@ -1238,9 +1248,9 @@ void RenderDevice::BindIndexedMesh(const Mesh &mesh)
 }
 
 void RenderDevice::Draw(const Mesh &mesh, UINT first, UINT count, ID3D11ShaderResourceView *texture,
-                        const DirectX::XMMATRIX &world, const DirectX::XMMATRIX &viewProjection)
+                        const DirectX::XMMATRIX &world, const DirectX::XMMATRIX &viewProjection, bool alphaMask)
 {
-    BindDraw(world, viewProjection, texture, false);
+    BindDraw(world, viewProjection, texture, false, nullptr, false, alphaMask);
     BindIndexedMesh(mesh);
     context_->DrawIndexed(count, first, 0);
 }

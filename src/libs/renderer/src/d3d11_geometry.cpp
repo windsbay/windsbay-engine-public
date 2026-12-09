@@ -151,6 +151,7 @@ void GameGeometry::Start(uint32_t background)
     cameraCulledCount_ = 0;
     harborWaterDrawCount_ = 0;
     texturedDraws_ = 0;
+    maskedDraws_ = 0;
     coloredDraws_ = 0;
     hud_ = false;
     if (!active_)
@@ -187,9 +188,14 @@ void GameGeometry::FlushSceneDraws()
 
     if (shadowsEnabled_ && device_.BeginSunShadow(shadowCenter_, 62.f))
     {
+        // The depth-only shaders do not sample material alpha. Omit cutout
+        // casters rather than draw a false solid shadow through their holes.
         for (const auto &draw : sceneDraws_)
-            device_.DrawShadow(draw.mesh, XMLoadFloat4x4(&draw.world));
-        shadowCasterCount_ = sceneDraws_.size();
+            if (!draw.alphaMask)
+            {
+                device_.DrawShadow(draw.mesh, XMLoadFloat4x4(&draw.world));
+                ++shadowCasterCount_;
+            }
         device_.EndSunShadow();
     }
     const auto &contactCamera = sceneDraws_.front().viewProjection;
@@ -197,7 +203,8 @@ void GameGeometry::FlushSceneDraws()
     {
         // Only opaque geometry from the main camera participates; overlays and water keep their own passes.
         for (const auto &draw : sceneDraws_)
-            if (draw.cameraVisible && std::memcmp(&draw.viewProjection, &contactCamera, sizeof(contactCamera)) == 0)
+            if (!draw.alphaMask && draw.cameraVisible &&
+                std::memcmp(&draw.viewProjection, &contactCamera, sizeof(contactCamera)) == 0)
             {
                 device_.DrawContactDepth(draw.mesh, XMLoadFloat4x4(&draw.world));
                 ++contactDepthDrawCount_;
@@ -207,7 +214,7 @@ void GameGeometry::FlushSceneDraws()
     for (const auto &draw : sceneDraws_)
         if (draw.cameraVisible)
             device_.Draw(draw.mesh, 0, draw.mesh.indexCount, draw.texture.Get(),
-                         XMLoadFloat4x4(&draw.world), XMLoadFloat4x4(&draw.viewProjection));
+                         XMLoadFloat4x4(&draw.world), XMLoadFloat4x4(&draw.viewProjection), draw.alphaMask);
     sceneDraws_.clear();
 }
 
@@ -227,7 +234,7 @@ void GameGeometry::Finish(bool vsync, const std::filesystem::path &capture)
 
 bool GameGeometry::Draw(int vertexBuffer, uint32_t layoutTag, UINT stride, int indexBuffer, int baseVertex,
                         size_t vertexCount, size_t start, size_t triangles, const DirectX::XMFLOAT4X4 &world,
-                        const DirectX::XMFLOAT4X4 &view, const DirectX::XMFLOAT4X4 &projection)
+                        const DirectX::XMFLOAT4X4 &view, const DirectX::XMFLOAT4X4 &projection, bool alphaMask)
 {
     // The submitting compatibility adapter has already checked the legacy
     // vertex layout. Keep the opaque layout tag in the existing mesh key.
@@ -278,6 +285,9 @@ bool GameGeometry::Draw(int vertexBuffer, uint32_t layoutTag, UINT stride, int i
     }
     const auto texture = textures_.find(texture_);
     auto *material = texture == textures_.end() ? nullptr : texture->second.Get();
+    // Never turn a bad masked material into the ordinary opaque white fallback.
+    if (alphaMask && !material)
+        return false;
     DrawSkyOnce(view, projection);
     using namespace DirectX;
     const auto model = LoadMatrix(world);
@@ -302,11 +312,14 @@ bool GameGeometry::Draw(int vertexBuffer, uint32_t layoutTag, UINT stride, int i
         XMStoreFloat4x4(&draw.viewProjection, viewProjection);
         // Objects outside the camera can still cast directional shadows onto visible surfaces.
         draw.cameraVisible = cameraVisible;
+        draw.alphaMask = alphaMask;
         sceneDraws_.push_back(std::move(draw));
     }
     else if (cameraVisible)
-        device_.Draw(mesh->second.mesh, 0, mesh->second.mesh.indexCount, material, model, viewProjection);
+        device_.Draw(mesh->second.mesh, 0, mesh->second.mesh.indexCount, material, model, viewProjection, alphaMask);
     ++draws_;
+    if (alphaMask && cameraVisible)
+        ++maskedDraws_;
     if (material)
         ++texturedDraws_;
     return true;

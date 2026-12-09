@@ -49,9 +49,10 @@ class GameGeometry
     void Finish(bool vsync, const std::filesystem::path &capture = {});
     bool Draw(int vertices, uint32_t layoutTag, UINT stride, int indices, int baseVertex, size_t vertexCount,
               size_t start, size_t triangles, const DirectX::XMFLOAT4X4 &world, const DirectX::XMFLOAT4X4 &view,
-              const DirectX::XMFLOAT4X4 &projection);
+              const DirectX::XMFLOAT4X4 &projection, bool alphaMask = false);
     size_t DrawCount() const { return draws_; }
     size_t TexturedCount() const { return texturedDraws_; }
+    size_t MaskedCount() const { return maskedDraws_; }
     size_t ColoredCount() const { return coloredDraws_; }
     bool HudDrawn() const { return hud_; }
     bool DrawColored(const void *source, UINT stride, size_t triangles,
@@ -71,6 +72,7 @@ class GameGeometry
         DirectX::XMFLOAT4X4 world;
         DirectX::XMFLOAT4X4 viewProjection;
         bool cameraVisible = true;
+        bool alphaMask = false;
     };
     struct BoundedMesh
     {
@@ -96,6 +98,7 @@ class GameGeometry
     bool skySubmitted_ = false;
     size_t draws_ = 0;
     size_t texturedDraws_ = 0;
+    size_t maskedDraws_ = 0;
     size_t coloredDraws_ = 0;
     int texture_ = -1;
     bool textureMipsEnabled_ = false;

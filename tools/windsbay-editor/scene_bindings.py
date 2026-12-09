@@ -6,6 +6,20 @@ import re
 from typing import NamedTuple
 
 
+MASK50_TECHNIQUE = "windsbaymask50"
+
+
+def scene_uses_mask50(project):
+    from project_model import read_json
+    # Look only at the actual bound materials in the current draft/snapshot.
+    for name in {obj.material for obj in project.objects if obj.material}:
+        material, _ = read_json(project.root / binding_path("material", name))
+        technique = material.get("technique") if isinstance(material, dict) else None
+        if isinstance(technique, str) and technique.casefold() == MASK50_TECHNIQUE:
+            return True
+    return False
+
+
 _TECHNIQUE = re.compile(r"[A-Za-z][A-Za-z0-9_]{0,47}")
 _RUNTIME = Path(__file__).with_name("scene_bindings.c")
 _MAX_FRAMES = 128
@@ -154,7 +168,10 @@ def validate_material_definition(root, name, material):
     code = re.sub(r"/\*.*?\*/|//[^\r\n]*", "", effect.read_text(encoding="utf-8-sig"), flags=re.S)
     if not re.search(rf"(?mi)^\s*technique\s+{technique}\b", code):
         raise ProjectError(f"FX {source} does not declare technique {technique}")
-    return technique, diffuse, source, resolution(root, diffuse) if diffuse else {}
+    alpha_mask = technique.casefold() == MASK50_TECHNIQUE
+    if alpha_mask and not diffuse:
+        raise ProjectError("WindsBayMask50 needs low and high BC3 diffuse textures.")
+    return technique, diffuse, source, resolution(root, diffuse, alpha_mask=alpha_mask) if diffuse else {}
 
 
 def descriptors(root, item):

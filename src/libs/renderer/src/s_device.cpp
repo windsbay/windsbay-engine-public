@@ -1469,6 +1469,8 @@ bool DX9RENDER::DX9EndScene()
                        static_cast<int>(d3d11Geometry->HudDrawn()), d3d11Geometry->ShadowCasterCount(),
                        d3d11Geometry->ContactDepthDrawCount(), d3d11Geometry->HarborWaterDrawCount(),
                        d3d11Geometry->CameraCulledCount(), stream.discards, stream.appends, stream.allocations);
+            if (const auto masks = d3d11Geometry->MaskedCount())
+                core.Trace("WB_D3D11_MASK50 draws=%zu depth_only_cast=0", masks);
             d3d11GeometryReported = true;
         }
         return true;
@@ -2488,7 +2490,8 @@ void DX9RENDER::DrawBuffer(int32_t vbuff, int32_t stride, int32_t ibuff, int32_t
     if (d3d11Geometry && vbuff >= 0 && SupportsLegacyTexturedGeometry(VertexBuffers[vbuff].type) &&
         d3d11Geometry->Draw(vbuff, VertexBuffers[vbuff].type, stride, ibuff, minv, numv, startidx, numtrg,
                             ToNativeGeometryMatrix(deviceWorld_), ToNativeGeometryMatrix(deviceView_),
-                            ToNativeGeometryMatrix(deviceProjection_)))
+                            ToNativeGeometryMatrix(deviceProjection_),
+                            cBlockName && storm::iEquals(cBlockName, "WindsBayMask50")))
     {
         ++dwNumDrawPrimitive;
         return;

@@ -442,3 +442,19 @@ between a project and its own scripts. A scene without this feature has no added
 script API, so also remove the project script calls when removing its final
 condition. Stock static paired exports still exclude the action/trigger sidecars.
 Signal Supply projects a verified existing quest state into the flag.
+
+### Native alpha-cutout materials
+
+Use the existing material authoring/binding flow with the exact reserved
+FX technique `WindsBayMask50` (case-insensitive) and explicit BC3 diffuse
+textures in both low and high qualities. Both must pass the normal DDS checks.
+Only this native technique discards fragments where sampled texture alpha is
+below 0.5. FX9 alpha flags alone do not enable cutout in D3D11. The ordinary
+opaque stock material, water and HUD remain unchanged. A missing native texture
+does not fall back to a solid masked draw. The stock editor preview/export checks
+renderer support before using a bound cutout material.
+
+This is masked color/camera-depth only: to avoid false solid shadows, masks do
+not cast into the directional shadow or contact depth passes. There is no
+translucent blending, transparent sorting, new collision shape or general FX
+interpreter. For source-only usage see `reference-alpha-mask/README.md`.

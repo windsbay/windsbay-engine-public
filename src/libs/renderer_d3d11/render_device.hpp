@@ -86,7 +86,7 @@ class RenderDevice
     void SetSkin(std::span<const DirectX::XMFLOAT4X4> joints);
     uint64_t SkinUploadCount() const { return skinUploadCount_; }
     void Draw(const Mesh &mesh, UINT offset, UINT count, ID3D11ShaderResourceView *texture,
-              const DirectX::XMMATRIX &world, const DirectX::XMMATRIX &viewProjection);
+              const DirectX::XMMATRIX &world, const DirectX::XMMATRIX &viewProjection, bool alphaMask = false);
     void DrawColoredTriangles(std::span<const Vertex> vertices, const DirectX::XMMATRIX &world,
                               const DirectX::XMMATRIX &viewProjection, const TriangleIndices16 *indices = nullptr);
     bool DrawHarborWater(std::span<const Vertex> vertices, const DirectX::XMMATRIX &world,
@@ -105,7 +105,8 @@ class RenderDevice
     void DrawDepth(const Mesh &mesh, const DirectX::XMMATRIX &world, const DirectX::XMFLOAT4X4 &viewProjection);
     void BindIndexedMesh(const Mesh &mesh);
     void BindDraw(const DirectX::XMMATRIX &world, const DirectX::XMMATRIX &viewProjection,
-                  ID3D11ShaderResourceView *texture, bool unlit, const DirectX::XMFLOAT3 *waterEye = nullptr, bool authoredShore = false);
+                  ID3D11ShaderResourceView *texture, bool unlit, const DirectX::XMFLOAT3 *waterEye = nullptr,
+                  bool authoredShore = false, bool alphaMask = false);
     void DrawTransient(std::span<const Vertex> vertices, const TriangleIndices16 *indices = nullptr);
 
     Microsoft::WRL::ComPtr<ID3D11Device> device_;
