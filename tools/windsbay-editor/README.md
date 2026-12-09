@@ -528,3 +528,23 @@ stock controls are unchanged. No authored clip/material, action-driven object,
 custom extension or static scene pair in this first render-only binding.
 It does not author models, simplify them, alter collision, stream GPU memory,
 change camera behavior, or benchmark GPU performance.
+
+### Dwell on a native position-observed zone
+
+A pressure plate or inspection station can wait before emitting its existing
+enter edge. Configure a normal edges zone with a bounded dwell:
+
+    python -B editor.py configure-trigger PROJECT pressure-plate --cue plate --min -1 0 -1 --max 1 1 1 --dwell-ms 500
+
+Use the existing position-observed zone stream. A fresh sample begins counting;
+several samples in one frame do not count as extra time. 250..5000 ms of
+continuous sampled occupancy (native frame delta) is required. Outside or
+invalid position, a gap beyond 150 ms, a long frame or unload cancels pending
+progress. After an accepted enter, only a real outside position emits an exit;
+a missing sample does not invent an exit. Unload resets without a synthetic
+edge. Existing enter actions or audio cues receive the standard event only.
+This does not assign a position provider, change camera/input, turn a
+use-toggle into a hold-key interaction, persist time or add a new quest.
+Once zones and use-toggle do not accept dwell. Omit the option for the original
+immediate edges behavior. Older editors reject the optional descriptor field
+rather than silently treating it as immediate.

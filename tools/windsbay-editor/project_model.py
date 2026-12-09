@@ -842,7 +842,8 @@ class Project:
                 "",
             ])
         from scene_lifecycle import lifecycle_script
-        return "\n".join([*helper, lifecycle_script(calls, clips, bool(triggers), bool(actions or npc_actions), bool(audio_cues), conditions=conditions, lod=bool(lod))])
+        return "\n".join([*helper, lifecycle_script(calls, clips, bool(triggers), bool(actions or npc_actions), bool(audio_cues), conditions=conditions, lod=bool(lod),
+                     dwell=any("dwellMs" in row for row in triggers))])
 
     def materialize(self, destination):
         destination.mkdir()

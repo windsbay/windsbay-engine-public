@@ -4,7 +4,7 @@ import re
 _HANDLER = re.compile(r'    SetEventHandler\("([A-Za-z]+)", "([A-Za-z]+)", 0\);')
 
 
-def lifecycle_script(calls, clips, triggers, actions, audio=False, *, conditions=False, lod=False):
+def lifecycle_script(calls, clips, triggers, actions, audio=False, *, conditions=False, lod=False, dwell=False):
     spawn, handlers = [], []
     for line in calls:
         match = _HANDLER.fullmatch(line)
@@ -32,6 +32,8 @@ def lifecycle_script(calls, clips, triggers, actions, audio=False, *, conditions
         lines += ["    }"]
         for field in ("ClipCount", "EventCount", "NPCCount", "TriggerNPCSlot", "AltBuilding"):
             lines.append(f"    wbEditor{field} = 0;")
+    if dwell:
+        lines.append("    WBEditorResetDwellSlots();")
     if triggers:
         lines += [
             "    for (i = 0; i < wbTriggerCount; i++)",

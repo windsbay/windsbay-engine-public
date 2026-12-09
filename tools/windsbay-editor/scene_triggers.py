@@ -16,7 +16,12 @@ _IDENTIFIER = re.compile(r"[a-z][a-z0-9_-]{0,47}")
 def parse_trigger(row):
     if not isinstance(row,dict):
         raise ProjectError("A trigger must be an object.")
-    exact_fields(row,{"id","cue","minimum","maximum","mode"},"trigger")
+    fields = {"id","cue","minimum","maximum","mode"}
+    exact_fields(row,fields | ({"dwellMs"} if "dwellMs" in row else set()),"trigger")
+    if "dwellMs" in row:
+        delay = row["dwellMs"]
+        if row["mode"] != "edges" or type(delay) is not int or not 250 <= delay <= 5000:
+            raise ProjectError("Dwell requires position-observed edges mode and a whole 250..5000 ms.")
     if any(not isinstance(row[k],str) or not _IDENTIFIER.fullmatch(row[k]) for k in ("id","cue")):
         raise ProjectError("Use lowercase trigger and cue IDs (letters, digits, _ or -).")
     if row["mode"] not in ("edges","once","use-toggle"):
@@ -194,6 +199,10 @@ def trigger_script_calls(zones, observer_index=None):
         coordinates = ", ".join(f"{n:.8f}" for n in (*row["minimum"],*row["maximum"]))
         lines.append(f'    WBEditorAddTrigger("{row["id"]}", "{row["cue"]}", {coordinates}, '
                      f'{("edges","once","use-toggle").index(row["mode"])});')
+        if "dwellMs" in row:
+            lines.append(f'    WBEditorSetTriggerDwell({row["dwellMs"] / 1000:.3f});')
+    if any("dwellMs" in row for row in zones):
+        lines.append('    SetEventHandler("frame", "WBEditorTickDwell", 0);')
     event = "WindsBayEditorTriggerPosition"
     if observer_index is not None:
         event = "WBInternalEditorNPCPosition"
@@ -330,9 +339,108 @@ void WBEditorReadUseToggle()
 """
 
 
+# Present only when a descriptor opts in. Existing authored projects keep the
+# exact legacy script, and these helpers also compose with use-only zones.
+_DWELL_RUNTIME = """
+float wbDwellRequired[16];
+float wbDwellElapsed[16];
+float wbDwellAge[16];
+int wbDwellTracking[16];
+
+void WBEditorClearDwellSample(int slot)
+{
+    wbDwellElapsed[slot] = 0.0;
+    wbDwellAge[slot] = 0.0;
+    wbDwellTracking[slot] = 0;
+}
+
+void WBEditorResetDwellPending()
+{
+    int slot;
+    for (slot = 0; slot < wbTriggerCount; slot++)
+        WBEditorClearDwellSample(slot);
+}
+
+void WBEditorResetDwellSlots()
+{
+    int slot;
+    WBEditorResetDwellPending();
+    for (slot = 0; slot < wbTriggerCount; slot++)
+        wbDwellRequired[slot] = 0.0;
+}
+
+void WBEditorSetTriggerDwell(float seconds)
+{
+    if (wbTriggerCount <= 0) return;
+    wbDwellRequired[wbTriggerCount - 1] = seconds;
+}
+
+void WBEditorAdvanceDwell(float seconds)
+{
+    int slot;
+    // Do not infer continuous occupancy across invalid or long frames.
+    int valid;
+    valid = 0;
+    if (seconds > 0.0 && seconds <= 0.15) valid = 1;
+    if (valid == 0)
+    {
+        WBEditorResetDwellPending();
+        return;
+    }
+    for (slot = 0; slot < wbTriggerCount; slot++)
+    {
+        if (wbDwellTracking[slot] != 0)
+        {
+            wbDwellAge[slot] = wbDwellAge[slot] + seconds;
+            if (wbDwellAge[slot] > 0.15) WBEditorClearDwellSample(slot);
+        }
+    }
+}
+
+void WBEditorTickDwell()
+{
+    WBEditorAdvanceDwell(GetDeltaTime() * 0.001);
+}
+
+int WBEditorQualifyDwell(int slot, int inside)
+{
+    if (wbDwellRequired[slot] <= 0.0) return inside;
+    if (inside == 0)
+    {
+        WBEditorClearDwellSample(slot);
+        return 0;
+    }
+    // A confirmed enter survives a sampling gap until a confirmed exit.
+    if (wbTriggerInside[slot] != 0) return 1;
+    if (wbDwellTracking[slot] == 0)
+    {
+        wbDwellTracking[slot] = 1;
+        wbDwellAge[slot] = 0.0;
+        return 0;
+    }
+    // Only the fresh position sample may certify the age. Repeated samples in
+    // one frame consume zero extra time and cannot launch an early enter.
+    wbDwellElapsed[slot] = wbDwellElapsed[slot] + wbDwellAge[slot];
+    wbDwellAge[slot] = 0.0;
+    if (wbDwellElapsed[slot] < wbDwellRequired[slot]) return 0;
+    WBEditorClearDwellSample(slot);
+    return 1;
+}
+"""
+
+
 def compile_trigger_runtime(zones):
+    script = TRIGGER_RUNTIME
+    if any("dwellMs" in zone for zone in zones):
+        script = script.replace("void WBEditorReadTriggerPosition()",
+                                _DWELL_RUNTIME + "\nvoid WBEditorReadTriggerPosition()").replace(
+            "    if (valid == 0) return;",
+            "    if (valid == 0) { WBEditorResetDwellPending(); return; }",
+        ).replace("            if (inside != wbTriggerInside[slot])",
+                  "            inside = WBEditorQualifyDwell(slot, inside);\n"
+                  "            if (inside != wbTriggerInside[slot])")
     if not any(zone["mode"] == "use-toggle" for zone in zones):
-        return TRIGGER_RUNTIME
+        return script
     # The stock VM does not accept nested grouped booleans. Keep the
     # unchanged automatic edge semantics in a small gated helper instead.
     guard = """
@@ -343,7 +451,7 @@ int WBEditorAutoTriggerEnabled(int slot)
     return 0;
 }
 """
-    filtered = TRIGGER_RUNTIME.replace(
+    filtered = script.replace(
         "if (wbTriggerOnce[slot] == 0 || wbTriggerFired[slot] == 0)",
         "if (WBEditorAutoTriggerEnabled(slot) != 0)",
     )
