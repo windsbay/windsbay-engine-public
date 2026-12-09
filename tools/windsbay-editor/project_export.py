@@ -9,6 +9,9 @@ import stat
 import tempfile
 import zipfile
 
+from pcm_export_policy import (COMMON, MAX_CORE, PCM_CORE_SHA, PCM_RELEASE, fmod_dll,
+                               pcm_core, reject_fmod_names, require_pcm_table)
+
 
 _RUNTIME_FILES = ("engine.exe", "fmod.dll", "mimalloc.dll", "mimalloc-redirect.dll")
 _PROJECT_FILES = ("engine.ini", "windsbay.project.json")
@@ -180,14 +183,33 @@ def export_project(project: Path, release: Path, launcher: Path, destination: Pa
             "that directory to -ProjectDirectory. The bundled project stays pinned.\n"
         ).encode("utf-8")
     runtime_audits = {}
-    for name in _RUNTIME_FILES:
+    pcm = False
+    if guarded:
+        from runtime_imports import audit_runtime_member
+        engine = release / "engine.exe"
+        _plain_path(engine)
+        audit = audit_runtime_member(engine, engine=True)
+        runtime_audits["Release/engine.exe"] = audit
+        imported_fmod = {key for key in set().union(*audit["imports"].values()) if fmod_dll(key)}
+        pcm = audit["sha256"] == PCM_RELEASE["engine.exe"]
+        if not pcm and imported_fmod != {"fmod.dll"}:
+            raise ValueError("The Release engine is not the qualified PCM runtime or supported FMOD runtime")
+        if pcm:
+            reject_fmod_names(path.name for path in release.iterdir())
+            if _plain_path(launcher).st_size > MAX_CORE:
+                raise ValueError("Qualified PCM launcher exceeds the stock core size limit")
+            entries[_CORE_NAME] = pcm_core(launcher.read_bytes())
+        elif _plain_path(launcher).st_size <= MAX_CORE and _hash_file(launcher)[0] == PCM_CORE_SHA:
+            raise ValueError("A qualified PCM launcher cannot launch an FMOD Release")
+    for name in (COMMON if pcm else _RUNTIME_FILES):
         binary = release / name
         _plain_path(binary)
-        key=f"Release/{name}"
-        if guarded:
-            from runtime_imports import audit_runtime_member
-            runtime_audits[key]=audit_runtime_member(binary,engine=name=="engine.exe")
+        key = f"Release/{name}"
+        if guarded and key not in runtime_audits:
+            runtime_audits[key] = audit_runtime_member(binary)
         entries[key] = binary
+    if pcm:
+        require_pcm_table({name: runtime_audits[f"Release/{name}"] for name in COMMON})
     license_file = release.parent / "LICENSE.txt"
     if os.path.lexists(license_file):
         _plain_path(license_file)
@@ -206,6 +228,8 @@ def export_project(project: Path, release: Path, launcher: Path, destination: Pa
         _plain_path(directory, directory=True)
         _collect_tree(directory, f"project/{name}", entries)
 
+    if pcm:
+        reject_fmod_names(name for name, source in entries.items() if source is not None)
     folded_names = {name.rstrip("/").casefold() for name in entries}
     if len(folded_names) != len(entries):
         raise ValueError("Project paths collide on a case-insensitive filesystem")

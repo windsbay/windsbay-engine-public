@@ -11,13 +11,16 @@ from project_export import (_CORE_NAME, _GUARD_MARKER, _LAUNCHER_NAME, _OPTIONAL
                             _PROJECT_FILES, _RUNTIME_FILES, _check_name,
                             _plain_path, _unique_json_fields, _validate_project)
 
+from pcm_export_policy import (MAX_CORE, PCM_CORE_SHA, PCM_GUARD_MARKER, PCM_RELEASE,
+                               reject_fmod_names, zip_pcm_table)
+
 _METADATA = "export-manifest.json"
 _SUMS = "SHA256SUMS.txt"
 _PROJECT_MANIFEST = "project/windsbay.project.json"
 _REQUIRED = {"README.txt", "Start WindsBay Project.ps1",
-             *(f"Release/{name}" for name in _RUNTIME_FILES),
+             *(f"Release/{name}" for name in _RUNTIME_FILES if name != "fmod.dll"),
              *(f"project/{name}" for name in _PROJECT_FILES)}
-_ROOT_FILES = _REQUIRED | {"LICENSE.txt", _CORE_NAME, *(f"project/{name}" for name in _OPTIONAL_PROJECT_FILES)}
+_ROOT_FILES = _REQUIRED | {"Release/fmod.dll", "LICENSE.txt", _CORE_NAME, *(f"project/{name}" for name in _OPTIONAL_PROJECT_FILES)}
 _ROOT_DIRS = {"Release", "project", "project/program", "project/resource", "notices"}
 _TREES = ("notices/", "project/program/", "project/resource/")
 _SHA = re.compile(r"[0-9a-f]{64}")
@@ -76,9 +79,29 @@ def _members(archive):
 def _verify_payload(archive):
     infos = _members(archive)
     with archive.open(infos[_LAUNCHER_NAME]) as launcher:
-        guarded = _GUARD_MARKER in launcher.read(512).splitlines()
+        markers = launcher.read(512).splitlines()
+        guarded = _GUARD_MARKER in markers
+        pcm_guard = PCM_GUARD_MARKER in markers
     if guarded != (_CORE_NAME in infos):
         raise ValueError("Guarded export must include exactly one core launcher")
+    pcm = "Release/fmod.dll" not in infos
+    if pcm:
+        if not guarded or not pcm_guard:
+            raise ValueError("FMOD-free archive requires the qualified PCM guard")
+        reject_fmod_names(infos)
+        core = infos[_CORE_NAME]
+        if core.file_size > MAX_CORE or hashlib.sha256(archive.read(core)).hexdigest() != PCM_CORE_SHA:
+            raise ValueError("FMOD-free archive requires the exact qualified PCM core")
+        zip_pcm_table(archive, infos)
+    else:
+        if guarded:
+            core = infos[_CORE_NAME]
+            if core.file_size <= MAX_CORE and hashlib.sha256(archive.read(core)).hexdigest() == PCM_CORE_SHA:
+                raise ValueError("A qualified PCM launcher cannot launch an FMOD archive")
+        # A wrapper marker is not authority to change the artifact's policy.
+        with archive.open(infos["Release/engine.exe"]) as member:
+            if _digest(member) == PCM_RELEASE["engine.exe"]:
+                raise ValueError("Qualified PCM cannot be mixed with FMOD")
     blob = _metadata(archive, infos, _METADATA)
     report = json.loads(blob.decode("utf-8"), object_pairs_hook=_unique_json_fields)
     if (not isinstance(report, dict) or set(report) != {"schemaVersion", "files"} or

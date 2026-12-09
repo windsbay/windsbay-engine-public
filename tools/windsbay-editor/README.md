@@ -357,3 +357,26 @@ without changing the target key. Cancel discards the draft, and removing a
 binding requires an inline second confirmation; the object remains in the
 scene. Play Preview uses the normal saved project preview after preflight.
 The equivalent removal command is remove-npc-action PROJECT TARGET_OBJECT.
+
+### Qualified internal PCM project export (Windows x64)
+
+The existing FMOD runtime and old packaged launchers remain unchanged. The
+normal guarded editor build, verify-export, archive restore and Start
+WindsBay Project workflow also support one independently qualified SDL2 PCM
+runtime tuple. Supply its exact engine.exe, mimalloc.dll and
+mimalloc-redirect.dll in --release (before the build subcommand) and the
+known stock --launcher. The editor checks normal and delay x64 PE imports,
+D3D11, allocator closure and member digests before writing. There is no flag
+to relabel an unqualified rebuild. A new build needs separate qualification.
+
+Do not put FMOD DLLs in this Release or payload. Restore the complete verified
+archive and use its bundled Release; the PCM launcher will not accept an
+external Release directory. The one supported stock core map is adapted only
+in the detached export. Verification independently rechecks the ZIP tuple,
+and startup pins the bundled files before creating an instance. Legacy FMOD
+archives still follow their original runtime path. An expected ZIP SHA-256
+obtained separately provides provenance; embedded sums alone are not a
+signature. System Windows/Visual C++ runtime prerequisites still apply.
+
+This is an internal package workflow for the existing PCM capability and not a
+general PCM build allow-list, release, rights clearance, or alternate audio API.
