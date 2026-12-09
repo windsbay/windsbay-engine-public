@@ -250,6 +250,13 @@ def main(argv=None):
     zones = sub.add_parser("list-triggers", help="List authored trigger zones without editing the project")
     zones.add_argument("project", type=Path)
     from scene_lighting import PROFILES
+    lod = sub.add_parser("configure-scene-lod", help="Author one static native render LOD")
+    lod.add_argument("project", type=Path)
+    lod.add_argument("--object")
+    lod.add_argument("--far-model")
+    lod.add_argument("--distance", type=float)
+    lod.add_argument("--hysteresis", type=float)
+    lod.add_argument("--remove", action="store_true")
     camera = sub.add_parser("configure-start-camera", help="Author the native scene's initial view")
     camera.add_argument("project", type=Path)
     camera.add_argument("--position", type=float, nargs=3, required=True, metavar=("X", "Y", "Z"))
@@ -618,6 +625,20 @@ def main(argv=None):
                 project.require_editable()
                 mode, npc, _ = read_trigger_observer(project.root, project.objects)
                 result = {"zones":read_scene_triggers(project.root), "observer":{"mode":mode, "npc":npc}}
+            elif command == "configure-scene-lod":
+                from scene_lod import configure_lod
+                values = (options.object, options.far_model, options.distance, options.hysteresis)
+                if options.remove:
+                    if any(value is not None for value in values):
+                        raise ProjectError("Use --remove without other LOD settings.")
+                    result = configure_lod(project, None)
+                elif any(value is None for value in values):
+                    raise ProjectError("Specify --object, --far-model, --distance and --hysteresis.")
+                else:
+                    result = configure_lod(project, dict(lodSchemaVersion=1, **{
+                        "object": options.object, "farModel": options.far_model,
+                        "distance": options.distance, "hysteresis": options.hysteresis,
+                    }))
             elif command == "configure-start-camera":
                 from scene_camera import configure_start_camera
                 result = configure_start_camera(project, dict(position=options.position,

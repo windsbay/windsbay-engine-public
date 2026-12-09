@@ -14,13 +14,14 @@ from scene_preflight import require_preflight, scene_preflight
 
 from npc_scene_actions import NPC_ACTION_PATH
 from scene_actions import ACTION_PATH
+from scene_lod import LOD_PATH
 from scene_audio import AUDIO_PATH
 from scene_clip_transitions import TRANSITION_PATH
 from scene_triggers import OBSERVER_PATH, TRIGGER_PATH
 
 _SNAPSHOT = Path("resource/windsbay-scene-pair/alternate.scene.json")
 _RUNTIME = Path(__file__).with_name("scene_pair_runtime.c")
-_SCENE_SCOPED = (ACTION_PATH, AUDIO_PATH, NPC_ACTION_PATH, OBSERVER_PATH, TRANSITION_PATH, TRIGGER_PATH)
+_SCENE_SCOPED = (ACTION_PATH, AUDIO_PATH, LOD_PATH, NPC_ACTION_PATH, OBSERVER_PATH, TRANSITION_PATH, TRIGGER_PATH)
 
 
 def _require_static(project):

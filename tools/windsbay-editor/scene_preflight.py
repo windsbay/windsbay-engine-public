@@ -13,6 +13,7 @@ from npc_scene_actions import NPC_ACTION_PATH, read_npc_actions, require_action_
 from scene_lighting import LIGHTING_PATH, read_lighting
 from scene_camera import CAMERA_PATH, read_start_camera, runtime_camera_scripts
 from scene_input import INPUT_PATH, read_input, runtime_input_script
+from scene_lod import LOD_PATH, model_path, read_lod
 
 
 def scene_preflight(project):
@@ -118,6 +119,12 @@ def scene_preflight(project):
                     require_action_budget(trigger_actions, read_npc_actions(project.root, project.objects))
                 except (OSError, ValueError, KeyError, TypeError) as error:
                     issue(None, NPC_ACTION_PATH, str(error))
+        try:
+            if lod := read_lod(project.root, project.objects):
+                for relative, error in check_model(model_path(lod[0]["farModel"])):
+                    issue(lod[0]["object"], relative, error)
+        except (OSError, ValueError, KeyError, TypeError, struct.error) as error:
+            issue(None, LOD_PATH, str(error))
         try:
             transitions = resolve_transitions(project.root,project.objects)
         except (OSError, ValueError, KeyError, TypeError) as error:

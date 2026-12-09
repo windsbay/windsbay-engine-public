@@ -506,3 +506,25 @@ never launches the result or merges with any installed project/profile.
 It supports the existing guarded Windows export policies only, without
 qualifying any extra runtime. Older unguarded archives are still eligible for
 the existing standalone verification, not this restore command.
+
+### Static native render LOD
+
+One unit-scale, stationary stock scene object may use a cheaper stand-in:
+
+    python -B editor.py configure-scene-lod PROJECT --object watchtower --far-model tower-low --distance 18 --hysteresis 2
+    python -B editor.py check-scene PROJECT
+    python -B editor.py configure-scene-lod PROJECT --remove
+
+Use two aligned existing GM resources, with the same origin and appearance at
+distance. The editor checks that the far mesh has fewer triangles. From the
+authored object anchor, planar distance >= 20 changes to far, <= 16 changes to
+near in the example, and 16..20 keeps the previous state. One mesh is attached
+to the render layer at a time; the two meshes are preloaded. A failure to load
+the optional model at runtime leaves the primary one visible. A normal export
+still refuses missing or malformed authored assets before launch; it includes
+the LOD descriptor and checks the dependency closure. Scene reload starts from
+the near state and reevaluates distance. Profiles, unconfigured scenes and
+stock controls are unchanged. No authored clip/material, action-driven object,
+custom extension or static scene pair in this first render-only binding.
+It does not author models, simplify them, alter collision, stream GPU memory,
+change camera behavior, or benchmark GPU performance.
