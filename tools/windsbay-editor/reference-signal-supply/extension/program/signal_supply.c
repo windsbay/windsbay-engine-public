@@ -75,7 +75,21 @@ int SignalSupplyLoad()
     {
         if (pose < -2.401 || pose > -2.399) return -1;
     }
+    pose = WindsBayQuestSavedPose(1);
+    if (pose < -0.001 || pose > 0.001) return -1;
+    pose = WindsBayQuestSavedPose(2);
+    if (pose < 3.14059 || pose > 3.14259) return -1;
     return status;
+}
+
+void SignalSupplyRestoreCheckpointView()
+{
+    // Saved coordinates name the ground interaction point, not the elevated
+    // camera. Invert the stock controller's six-unit aim offset and seed the
+    // same state it updates every frame; visual state and sound are separate.
+    editorViewX = WindsBayQuestSavedPose(0) - 6.0 * sin(wbStartViewYaw);
+    editorViewZ = WindsBayQuestSavedPose(1) - 6.0 * cos(wbStartViewYaw);
+    WindsBaySetView(editorViewX, wbStartViewY, editorViewZ, wbStartViewPitch, wbStartViewYaw);
 }
 
 int SignalSupplyCommit(int progress)
@@ -224,6 +238,7 @@ void WindsBayExtensionReady()
         sampleBlocked = 1;
         sampleProgress = 0;
     }
+    if (sampleProgress > 0) SignalSupplyRestoreCheckpointView();
     sampleHudReady = CreateEntity(&sampleHud, "WindsBayQuestHud");
     if (sampleHudReady != 0) LayerAddObject(1, &sampleHud, 180);
     SignalSupplyHud("Press E at the supply stand to start.");

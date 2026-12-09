@@ -1,6 +1,6 @@
 # Signal Supply: native WindsBay reference project
 
-A small, original editor-authored yard. Collect one repair kit from the supply stand, carry it to the terminal, and file the supply report. Success opens a gate, switches the beacon animation, updates the HUD, and awards exactly one seal. Restarting the same isolated instance restores the kit or the reported state without repeating the award.
+A small, original editor-authored yard. Collect one repair kit from the supply stand, carry it to the terminal, and file the supply report. Success opens a gate, switches the beacon animation, updates the HUD, and awards exactly one seal. Restarting the same isolated instance restores the kit or the reported state and starts at the last confirmed station without repeating the award.
 
 ## Author and export on Windows
 
@@ -27,6 +27,7 @@ Create a **new or empty instance directory** the first time. Reuse only that ref
 
 - Press **E** at the starting gold stand to collect the kit. **D** moves the viewpoint to the right, toward the blue terminal; use **WASD** to aim, then **E** to report. **Esc** exits. The HUD displays status and inventory. Reuse the same launcher instance on restart after either step.
 - Stock native input emits WindsBayEditorRequestInteract(x, y, z). The extension accepts two small ground regions and uses only original reference logic. It commits three things together via the existing quest API: progress, claim/reward flags, and six inventory slots. It does not add a save schema. Native item ID 3 is a repair kit; ID 4 is the reward seal. UI, action and sound change only after successful save. Native WINDSBAY-SAVE-2 reads the result on a new process, not an editor autosave.
+- A saved checkpoint returns the stock camera and interaction aim to the supply stand after pickup, or to the terminal after filing. The camera keeps the authored height, pitch and yaw. This restores the confirmed station, not the last freely navigated position; a rejected record does not reposition the camera. An in-process scene reload keeps the current viewpoint.
 - The extension projects progress into existing trigger edges; the gate transform and beacon animation are authored in the editor. Confirmation audio has its own edge and is only fired after a fresh commit. Loading a saved report is silent and does not grant another seal.
 - Geometry poses, DDS pixels, effect declaration and PCM tone are generated from source here. No other game's asset, personal file, external image or audio is used. The sample source is distributed under the repository's LICENSE.txt; the procedure does not change FMOD or other dependency terms.
 
