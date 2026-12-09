@@ -473,3 +473,19 @@ authored cue is refused. Unload releases the entire scene's audio but leaves
 independent voices alone; changing clip state is not a stop command.
 Older editor versions reject the new kind rather than dropping it silently.
 See \`reference-clip-audio/README.md\` for the original first-party example.
+
+### Stock Interact toggle volumes
+
+Use \`configure-trigger PROJECT gate-control --cue gate-control --min X Y Z --max X Y Z --use-toggle\`
+and configure the existing paired enter/exit transform actions. The stock
+controller's Interact ground point, not just movement or a continuously sampled
+position, must be inside the volume. A matched use emits enter to enable and
+exit to disable; it does not track physical pedestrian/camera bounds, cast a ray,
+persist to saves or pass through an obstruction check. Reuse the stock
+project-local Interact key mapping. Authored use volumes may not touch/overlap
+each other, and stock Interact cannot be shared with a custom extension or NPC
+patrol in this bounded version. Unload clears toggle state. Ordinary automatic
+edges and once volumes are unchanged; their geometry can overlap because their
+input streams remain separate. Existing automatic clip transitions and
+flag-prerequisite policies still require dedicated \`edges\` zones, not use-toggle
+zones. See \`reference-use-zone/README.md\`.

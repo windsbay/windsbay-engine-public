@@ -743,6 +743,9 @@ class Project:
         with locked_project(self.root):
             require_plain(target.parent, directory=True)
             descriptor = self.root / EXTENSION
+            from scene_triggers import read_scene_triggers
+            if any(row["mode"] == "use-toggle" for row in read_scene_triggers(self.root)):
+                raise ProjectError("Use-toggle zones require stock Interact ownership without a custom extension.")
             if existing(descriptor) or existing(target):
                 raise ProjectError("Расширение уже установлено или имя скрипта занято")
             with target.open("xb") as output:
@@ -772,7 +775,7 @@ class Project:
         from scene_audio import compile_audio_runtime, audio_script_calls, read_scene_audio
         from scene_clip_transitions import read_rows as animation_transition_rows
         from npc_scene_actions import read_npc_actions
-        from scene_triggers import TRIGGER_RUNTIME, read_scene_triggers, read_trigger_observer, trigger_script_calls
+        from scene_triggers import compile_trigger_runtime, read_scene_triggers, read_trigger_observer, trigger_script_calls, validate_use_context
 
         def number(value):
             return f"{value:.8f}"
@@ -792,7 +795,8 @@ class Project:
         calls = list(trigger_script_calls(triggers, observer_index))
         helper = ['#include "scene_bindings.c"', ""] if bound_calls else []
         if triggers:
-            helper.append(TRIGGER_RUNTIME)
+            validate_use_context(native_root, triggers, self.objects, describe=describe)
+            helper.append(compile_trigger_runtime(triggers))
         conditions = any("requiresFlag" in row for row in actions)
         if actions or npc_actions:
             helper.append(compile_scene_action_runtime(conditions))

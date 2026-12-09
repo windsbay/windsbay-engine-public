@@ -1,8 +1,9 @@
 """Author and compile reusable 3D trigger zones for native editor scenes."""
 
 import re
+from pathlib import Path
 from project_model import (
-    ProjectError, check_version, exact_fields, existing, json_bytes,
+    EXTENSION, MANIFEST, ProjectError, check_version, exact_fields, existing, json_bytes,
     locked_project, read_json, replace_bytes, require_plain,
 )
 
@@ -18,8 +19,8 @@ def parse_trigger(row):
     exact_fields(row,{"id","cue","minimum","maximum","mode"},"trigger")
     if any(not isinstance(row[k],str) or not _IDENTIFIER.fullmatch(row[k]) for k in ("id","cue")):
         raise ProjectError("Use lowercase trigger and cue IDs (letters, digits, _ or -).")
-    if row["mode"] not in ("edges","once"):
-        raise ProjectError("Trigger mode must be edges or once.")
+    if row["mode"] not in ("edges","once","use-toggle"):
+        raise ProjectError("Trigger mode must be edges, once or use-toggle.")
     lo, hi = row["minimum"], row["maximum"]
     for corner in (lo,hi):
         if (not isinstance(corner,list) or len(corner)!=3 or
@@ -28,6 +29,49 @@ def parse_trigger(row):
     if any(b-a<.01 for a,b in zip(lo,hi)):
         raise ProjectError("Each trigger maximum must exceed its minimum by at least 0.01.")
     return {**row,"minimum":list(map(float,lo)),"maximum":list(map(float,hi))}
+
+
+def _validate_use_overlap(zones):
+    use = [zone for zone in zones if zone["mode"] == "use-toggle"]
+    for i, first in enumerate(use):
+        for second in use[i + 1:]:
+            # Closed bounds share a face at equality. Leave a small margin
+            # beyond generated decimal rounding and native float precision.
+            if all(a <= b + .00025 and c <= d + .00025 for a,b,c,d in zip(
+                    first["minimum"],second["maximum"],second["minimum"],first["maximum"],strict=True)):
+                raise ProjectError(f"Use zones must not touch or overlap: {first['id']}, {second['id']}.")
+
+
+def validate_use_context(root, zones, objects, *, describe=None):
+    if not any(zone["mode"] == "use-toggle" for zone in zones):
+        return
+    if existing(root / EXTENSION):
+        raise ProjectError("Use-toggle zones require stock Interact ownership without a custom extension.")
+    from scene_camera import _AUTHORED_VIEW, _DEFAULT_GLOBALS, _DEFAULT_VIEW, _MARKED_GLOBALS
+    from scene_input import read_input, runtime_input_script
+    if read_json(root / MANIFEST)[0].get("entry") != "editor_scene.c":
+        raise ProjectError("Use-toggle zones require the stock editor_scene.c entry.")
+    runtime_input_script(root,read_input(root) or {"inputSchemaVersion":1,"interact":"E","forward":"W"})
+    template = Path(__file__).with_name("template")
+    world = root / "program/editor_world.c"
+    environment = root / "program/editor_environment.c"
+    require_plain(world)
+    require_plain(environment)
+    text = world.read_text(encoding="utf-8-sig")
+    # Also accept the exact stock world with generated authored-camera values.
+    if text.count(_AUTHORED_VIEW) == 1 and len(_MARKED_GLOBALS.findall(text)) == 1:
+        text = _MARKED_GLOBALS.sub(_DEFAULT_GLOBALS,text).replace(_AUTHORED_VIEW,_DEFAULT_VIEW)
+    if text != (template / "program/editor_world.c").read_text(encoding="utf-8-sig"):
+        raise ProjectError("Use-toggle zones require the stock editor world.")
+    approved = {(template / "program/editor_environment.c").read_text(encoding="utf-8-sig"),
+                "int EditorLoadEnvironment() { return 1; }\n",
+                "int EditorLoadEnvironment() { return EditorAddWater(); }\n"}
+    if environment.read_text(encoding="utf-8-sig") not in approved:
+        raise ProjectError("Use-toggle zones require a stock editor environment.")
+    from scene_bindings import descriptors
+    describe = describe or (lambda item: descriptors(root,item))
+    if any(item.clip and describe(item)[4] is not None for item in objects):
+        raise ProjectError("Use-toggle zones cannot share stock Interact with an authored NPC patrol.")
 
 
 def read_scene_triggers(root):
@@ -47,6 +91,7 @@ def read_scene_triggers(root):
     zones = tuple(sorted(map(parse_trigger,rows),key=lambda row:row["id"]))
     if len({zone["id"] for zone in zones})!=len(zones):
         raise ProjectError("Trigger zone IDs must be unique.")
+    _validate_use_overlap(zones)
     return zones
 
 
@@ -69,6 +114,9 @@ def configure_trigger(project, row, replace_existing=False):
         path.parent.mkdir(exist_ok=True)
         require_plain(path.parent,directory=True)
         ordered = [zones[key] for key in sorted(zones)]
+        _validate_use_overlap(ordered)
+        if any(item["mode"] == "use-toggle" for item in ordered):
+            validate_use_context(project.root,ordered,type(project)(project.root).objects)
         # A once-only replacement cannot orphan an existing exit action.
         from scene_actions import read_scene_actions
         read_scene_actions(project.root,ordered,project.objects)
@@ -145,12 +193,15 @@ def trigger_script_calls(zones, observer_index=None):
     for row in zones:
         coordinates = ", ".join(f"{n:.8f}" for n in (*row["minimum"],*row["maximum"]))
         lines.append(f'    WBEditorAddTrigger("{row["id"]}", "{row["cue"]}", {coordinates}, '
-                     f'{int(row["mode"]=="once")});')
+                     f'{("edges","once","use-toggle").index(row["mode"])});')
     event = "WindsBayEditorTriggerPosition"
     if observer_index is not None:
         event = "WBInternalEditorNPCPosition"
         lines.append(f"    wbEditorTriggerNPCSlot = {observer_index + 1};")
-    lines.append(f'    SetEventHandler("{event}", "WBEditorReadTriggerPosition", 0);')
+    if any(row["mode"] != "use-toggle" for row in zones):
+        lines.append(f'    SetEventHandler("{event}", "WBEditorReadTriggerPosition", 0);')
+    if any(row["mode"] == "use-toggle" for row in zones):
+        lines.append('    SetEventHandler("WindsBayEditorRequestInteract", "WBEditorReadUseToggle", 0);')
     return tuple(lines)
 
 
@@ -234,3 +285,66 @@ void WBEditorReadTriggerPosition()
     wbTriggerSampling = 0;
 }
 """
+
+_USE_RUNTIME = """
+// Exactly one stock Interact edge toggles the containing use-only volume.
+// Automatic samples never examine toggle state, reusing the normal lifecycle
+// reset for both kinds. An ambiguous hit or recursive request does nothing.
+void WBEditorReadUseToggle()
+{
+    int slot;
+    int match;
+    int valid;
+    float x;
+    float y;
+    float z;
+    x = GetEventData();
+    y = GetEventData();
+    z = GetEventData();
+    if (wbTriggerSampling != 0) return;
+    valid = 0;
+    if (x >= -10000.0 && x <= 10000.0 && y >= -10000.0 && y <= 10000.0 &&
+        z >= -10000.0 && z <= 10000.0)
+        valid = 1;
+    if (valid == 0) return;
+    match = -1;
+    for (slot = 0; slot < wbTriggerCount; slot++)
+    {
+        if (wbTriggerOnce[slot] == 2 &&
+            x >= wbTriggerMinX[slot] && x <= wbTriggerMaxX[slot] &&
+            y >= wbTriggerMinY[slot] && y <= wbTriggerMaxY[slot] &&
+            z >= wbTriggerMinZ[slot] && z <= wbTriggerMaxZ[slot])
+        {
+            if (match >= 0) return;
+            match = slot;
+        }
+    }
+    if (match < 0) return;
+    wbTriggerSampling = 1;
+    wbTriggerInside[match] = 1 - wbTriggerInside[match];
+    if (wbTriggerInside[match] != 0)
+        Event("WindsBayEditorTrigger", "sss", wbTriggerId[match], wbTriggerCue[match], "enter");
+    else Event("WindsBayEditorTrigger", "sss", wbTriggerId[match], wbTriggerCue[match], "exit");
+    wbTriggerSampling = 0;
+}
+"""
+
+
+def compile_trigger_runtime(zones):
+    if not any(zone["mode"] == "use-toggle" for zone in zones):
+        return TRIGGER_RUNTIME
+    # The stock VM does not accept nested grouped booleans. Keep the
+    # unchanged automatic edge semantics in a small gated helper instead.
+    guard = """
+int WBEditorAutoTriggerEnabled(int slot)
+{
+    if (wbTriggerOnce[slot] == 2) return 0;
+    if (wbTriggerOnce[slot] == 0 || wbTriggerFired[slot] == 0) return 1;
+    return 0;
+}
+"""
+    filtered = TRIGGER_RUNTIME.replace(
+        "if (wbTriggerOnce[slot] == 0 || wbTriggerFired[slot] == 0)",
+        "if (WBEditorAutoTriggerEnabled(slot) != 0)",
+    )
+    return filtered.replace("void WBEditorReadTriggerPosition()",guard+"\nvoid WBEditorReadTriggerPosition()") + _USE_RUNTIME

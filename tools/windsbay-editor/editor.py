@@ -243,7 +243,9 @@ def main(argv=None):
     trigger.add_argument("--cue", required=True)
     trigger.add_argument("--min", dest="minimum", type=float, nargs=3, required=True, metavar=("X", "Y", "Z"))
     trigger.add_argument("--max", dest="maximum", type=float, nargs=3, required=True, metavar=("X", "Y", "Z"))
-    trigger.add_argument("--once", action="store_true", help="Emit only the first entry until scene reload")
+    trigger_mode = trigger.add_mutually_exclusive_group()
+    trigger_mode.add_argument("--once", action="store_true", help="Emit only the first entry until scene reload")
+    trigger_mode.add_argument("--use-toggle", action="store_true", help="Toggle only on stock Interact inside the zone")
     trigger.add_argument("--replace-existing", action="store_true")
     zones = sub.add_parser("list-triggers", help="List authored trigger zones without editing the project")
     zones.add_argument("project", type=Path)
@@ -601,7 +603,8 @@ def main(argv=None):
             elif command == "configure-trigger":
                 from scene_triggers import configure_trigger
                 result = configure_trigger(project,dict(id=options.id,cue=options.cue,
-                    minimum=options.minimum,maximum=options.maximum,mode="once" if options.once else "edges"),
+                    minimum=options.minimum,maximum=options.maximum,
+                    mode="use-toggle" if options.use_toggle else "once" if options.once else "edges"),
                     options.replace_existing)
             elif command == "list-triggers":
                 from scene_triggers import read_scene_triggers, read_trigger_observer
