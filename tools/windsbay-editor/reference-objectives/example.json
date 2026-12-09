@@ -1,0 +1,8 @@
+{
+  "title": "Signal Check",
+  "steps": [
+    {"label": "Inspect the gold station", "minXZ": [-1.60, -0.35], "maxXZ": [-0.90, 0.35]},
+    {"label": "Acknowledge at the blue station", "minXZ": [0.40, -0.35], "maxXZ": [1.10, 0.35]}
+  ]
+}
+
