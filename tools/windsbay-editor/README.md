@@ -566,3 +566,21 @@ light. Staging adds the validated property only to the detached engine.ini;
 preview/export requires a D3D11 runtime with this feature, including an
 explicit project INI setting. No older binary, runtime pin or deployment is
 qualified by the source feature.
+
+### Start the alternate clip on natural completion
+
+    python -B editor.py configure-clip-sequence PROJECT OBJECT ALTERNATE
+    python -B editor.py list-clip-transitions PROJECT
+
+The collected default baked clip plays once. At the end of the last frame's
+duration, the existing state switch starts the separately authored alternate
+at its frame zero on the next runtime tick. The alternate loops. Frame
+events continue through existing listeners, including authored audio cues;
+only the source loop-wrap is replaced. No old state is retained across scene
+reload. Each object has one transition: edge-triggered or completion, not
+both. Use --replace-existing to replace the current one and the existing
+remove-clip-transition command to remove it. Asset/pose/event budgets and
+non-patrol restriction are unchanged. This is a baked-pose switch, not
+skeletal crossfade or a general transition graph. No newer executable is
+needed: the unchanged native script VM executes the materialized script.
+Older editors reject the optional descriptor row, not silently loop it.

@@ -819,7 +819,7 @@ class Project:
         if audio_cues:
             helper.append(compile_audio_runtime(audio_cues))
             calls.extend(audio_script_calls(audio_cues))
-        if animation_transition_rows(native_root):
+        if any("trigger" in row for row in animation_transition_rows(native_root)):
             calls.append('    SetEventHandler("WindsBayEditorTrigger", "WBEditorReadClipTransition", 0);')
         if clips:
             calls.append('    SetEventHandler("frame", "WBEditorTickClips", 0);')

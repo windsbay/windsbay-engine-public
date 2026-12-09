@@ -99,7 +99,7 @@ void WBEditorReadClipTransition()
     // emitted. Repeated samples in the same zone do not restart a clip.
     for (clip = 0; clip < wbEditorClipCount; clip++)
     {
-        if (wbEditorAltLength[clip] > 0 && wbEditorStateZone[clip] == zone)
+        if (wbEditorAltLength[clip] > 0 && wbEditorStateZone[clip] != "" && wbEditorStateZone[clip] == zone)
         {
             if (phase == "enter") wbEditorStateRequested[clip] = 1;
             else wbEditorStateRequested[clip] = 0;
@@ -396,7 +396,19 @@ void WBEditorTickClips()
             wbEditorClipCarry[clip] = wbEditorClipCarry[clip] - rate;
             current = wbEditorClipCurrent[clip];
             nextPose = current + 1;
-            if (nextPose >= end) nextPose = start;
+            if (nextPose >= end)
+            {
+                // An authored completion edge holds the last default pose for
+                // its full duration. Use the existing state switch next frame
+                // so no looping frame-zero event leaks before the alternate.
+                if (wbEditorStateActive[clip] == 0 && wbEditorAltLength[clip] > 0 && wbEditorStateZone[clip] == "")
+                {
+                    wbEditorStateRequested[clip] = 1;
+                    wbEditorClipCarry[clip] = 0.0;
+                    break;
+                }
+                nextPose = start;
+            }
             LayerDelObject(1, &wbEditorPoseEntity[current]);
             LayerAddObject(1, &wbEditorPoseEntity[nextPose], 100);
             wbEditorClipCurrent[clip] = nextPose;

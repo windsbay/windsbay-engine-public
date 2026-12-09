@@ -1,4 +1,4 @@
-"""Optional two-state baked-clip authoring on existing native trigger edges."""
+"""Native baked-clip alternatives on trigger edges or natural completion."""
 from dataclasses import replace
 from project_model import (
     BASENAME, ProjectError, check_version, exact_fields, existing, json_bytes,
@@ -25,12 +25,23 @@ def read_rows(root):
     for row in rows:
         if not isinstance(row,dict):
             raise ProjectError("A clip transition must be an object.")
-        exact_fields(row,{"object","trigger","alternate"},TRANSITION_PATH)
-        if any(not isinstance(x,str) or not BASENAME.fullmatch(x) for x in row.values()):
-            raise ProjectError("Clip transition requires exact object, trigger and alternate clip IDs.")
+        validate_row(row)
     if len({row["object"] for row in rows})!=len(rows):
         raise ProjectError("Each object can have only one clip transition.")
     return tuple(sorted(rows,key=lambda row:row["object"]))
+
+ 
+def validate_row(row):
+    fields = {"object","alternate"}
+    if "onComplete" in row:
+        exact_fields(row, fields | {"onComplete"}, TRANSITION_PATH)
+        if row["onComplete"] is not True:
+            raise ProjectError("Sequence requires onComplete: true, with no trigger.")
+    else:
+        fields.add("trigger")
+        exact_fields(row, fields, TRANSITION_PATH)
+    if any(not isinstance(row[k],str) or not BASENAME.fullmatch(row[k]) for k in fields):
+        raise ProjectError("Use exact object, alternate clip and (for edges) trigger IDs.")
 
 
 def resolve_transitions(root, objects, *, zones=None, rows=None, describe=None):
@@ -51,8 +62,9 @@ def resolve_transitions(root, objects, *, zones=None, rows=None, describe=None):
         obj = indexed.get(row["object"])
         if obj is None or not obj.clip:
             raise ProjectError(f"Transition object {row['object']} needs a bound default clip.")
-        if modes.get(row["trigger"]) != "edges":
-            raise ProjectError(f"Clip transition needs an existing enter/exit trigger: {row['trigger']}.")
+        trigger = row.get("trigger", "")
+        if trigger and modes.get(trigger) != "edges":
+            raise ProjectError(f"Clip transition needs an existing enter/exit trigger: {trigger}.")
         if obj.clip.casefold()==row["alternate"].casefold():
             raise ProjectError(f"Alternate clip must differ from the default for {obj.id}.")
         alt = replace(obj,clip=row["alternate"])
@@ -61,11 +73,11 @@ def resolve_transitions(root, objects, *, zones=None, rows=None, describe=None):
                 raise ProjectError("Patrol clips must keep the existing NPC route controller.")
         except (ValueError,OSError,KeyError,TypeError) as err:
             raise ProjectError(f"Clip transition for {obj.id}: {err}") from err
-        result[obj.id]=(row["trigger"],alt)
+        result[obj.id]=(trigger,alt)
     return result
 
 
-def configure_transition(project, object_id, trigger=None, alternate=None, *, remove=False, replace_existing=False):
+def configure_transition(project, object_id, trigger=None, alternate=None, *, remove=False, replace_existing=False, on_complete=False):
     from scene_bindings import build_bindings
     project.require_editable()
     root=project.root
@@ -82,9 +94,11 @@ def configure_transition(project, object_id, trigger=None, alternate=None, *, re
         else:
             if present != replace_existing:
                 raise ProjectError("Clip transition already exists; use --replace-existing." if present else "No matching clip transition to replace.")
-            row=dict(object=object_id,trigger=trigger,alternate=alternate)
-            if any(not isinstance(x,str) or not BASENAME.fullmatch(x) for x in row.values()):
-                raise ProjectError("Use exact object, trigger and alternate clip IDs.")
+            if on_complete and trigger is not None:
+                raise ProjectError("Choose natural completion or a trigger, not both.")
+            row=dict(object=object_id, alternate=alternate,
+                     **({"onComplete": True} if on_complete else {"trigger":trigger}))
+            validate_row(row)
             rows[object_id]=row
         ordered=tuple(rows[key] for key in sorted(rows))
         resolved=resolve_transitions(root,saved.objects,rows=ordered)

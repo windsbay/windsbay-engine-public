@@ -285,13 +285,14 @@ def main(argv=None):
             clip_audio.add_argument("--wav", required=True)
             clip_audio.add_argument("--gain", type=float, default=0.5)
             clip_audio.add_argument("--replace-existing", action="store_true")
-    for animation_command in ("configure-clip-transition", "remove-clip-transition", "list-clip-transitions"):
+    for animation_command in ("configure-clip-transition", "configure-clip-sequence", "remove-clip-transition", "list-clip-transitions"):
         anim = sub.add_parser(animation_command, help="Manage native two-state baked clip transitions")
         anim.add_argument("project", type=Path)
         if animation_command != "list-clip-transitions":
             anim.add_argument("object")
         if animation_command == "configure-clip-transition":
             anim.add_argument("trigger")
+        if animation_command in ("configure-clip-transition", "configure-clip-sequence"):
             anim.add_argument("alternate")
             anim.add_argument("--replace-existing", action="store_true")
     lighting = sub.add_parser("configure-lighting", help="Author native D3D11 environment lighting")
@@ -669,7 +670,7 @@ def main(argv=None):
                 else:
                     result = configure_audio(project, options.object, options.event, clip=True, wav=options.wav,
                                              gain=options.gain, replace_existing=options.replace_existing)
-            elif command in {"configure-clip-transition", "remove-clip-transition", "list-clip-transitions"}:
+            elif command in {"configure-clip-transition", "configure-clip-sequence", "remove-clip-transition", "list-clip-transitions"}:
                 from scene_clip_transitions import configure_transition, read_rows, resolve_transitions
                 if command == "list-clip-transitions":
                     resolve_transitions(project.root, project.objects)
@@ -677,7 +678,8 @@ def main(argv=None):
                 elif command == "remove-clip-transition":
                     result = configure_transition(project, options.object, remove=True)
                 else:
-                    result = configure_transition(project, options.object, options.trigger, options.alternate,
+                    result = configure_transition(project, options.object, getattr(options, "trigger", None),
+                                                  options.alternate, on_complete=command == "configure-clip-sequence",
                                                   replace_existing=options.replace_existing)
             elif command == "configure-input":
                 from scene_input import configure_input
