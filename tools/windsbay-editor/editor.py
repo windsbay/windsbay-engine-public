@@ -186,6 +186,17 @@ def main(argv=None):
     group.add_argument("project", type=Path)
     group.add_argument("group")
     group.add_argument("members", nargs="+", help="первый id задаёт начало и ориентацию")
+    pack_kit = sub.add_parser("export-group-kit", help="Export a source-only portable group with exact resources")
+    pack_kit.add_argument("project", type=Path)
+    pack_kit.add_argument("group")
+    pack_kit.add_argument("archive", type=Path)
+    verify_kit = sub.add_parser("verify-group-kit", help="Validate a portable group including resource dependencies")
+    verify_kit.add_argument("archive", type=Path)
+    verify_kit.add_argument("--sha256")
+    import_kit = sub.add_parser("import-group-kit", help="Import a portable group without overwriting local resources")
+    import_kit.add_argument("project", type=Path)
+    import_kit.add_argument("archive", type=Path)
+    import_kit.add_argument("--sha256")
     update_kit = sub.add_parser("update-group", help="Refresh an existing template from scene objects")
     update_kit.add_argument("project", type=Path)
     update_kit.add_argument("group")
@@ -350,6 +361,9 @@ def main(argv=None):
         if command == "verify-export":
             from verify_export import verify_export
             result = verify_export(options.archive, options.sha256)
+        elif command == "verify-group-kit":
+            from group_package import verify_group_kit
+            result = verify_group_kit(options.archive, options.sha256)
         elif command == "inspect-fbx":
             from fbx_integration import inspect_fbx
             result = inspect_fbx(options.source, options.asset_id, options.blender,
@@ -459,6 +473,12 @@ def main(argv=None):
             elif command == "make-group":
                 from scene_selection import resolve_selection_ids
                 result = make_group(project, options.group,resolve_selection_ids(project,options.members))
+            elif command == "export-group-kit":
+                from group_package import export_group_kit
+                result = export_group_kit(project, options.group, options.archive)
+            elif command == "import-group-kit":
+                from group_package import import_group_kit
+                result = import_group_kit(project, options.archive, options.sha256)
             elif command == "update-group":
                 from scene_selection import resolve_selection_ids
                 result = update_group(project, options.group, resolve_selection_ids(project, options.members),

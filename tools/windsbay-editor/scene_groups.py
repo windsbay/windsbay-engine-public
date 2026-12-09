@@ -69,7 +69,9 @@ def group_from_scene(project,name,ids):
         local=parse_object(dict(item.as_data(),position=[x,item.y-origin.y,z],
                                 yawDegrees=angle(item.yaw-origin.yaw)))
         rows.append(local.as_data())
-    build_bindings(project.root,members)
+    # A group captures member clip/material bindings, not scene-only zones
+    # or alternate transition bindings from the source scene.
+    build_bindings(project.root,members,transitions={})
     content=json_bytes(dict(groupSchemaVersion=1,id=name,objects=rows))
     return dict(group=name,path=relative,anchor=origin.id,objects=rows),content
 
