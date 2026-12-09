@@ -138,18 +138,9 @@ bool Grass::Init()
     }
     rs->UnLockIndexBuffer(ib);
 
+#ifndef _WIN32 // Effects
     // Constants
     static const auto pi2 = 2.0f * 3.141592653f;
-#ifdef _WIN32 // Effects
-    for (size_t i = 0; i < 16; i++)
-    {
-        // Angle table
-        aAngles[i] = {sinf(i * pi2 / 16.0f), cosf(i * pi2 / 16.0f), 0.0f};
-
-        // Uv table
-        aUV[i] = {static_cast<float>(i & 3) * (1.0f / 4.0f), static_cast<float>((i >> 2) & 3) * (1.0f / 4.0f)};
-    }
-#else
     for (size_t i = 0; i < 16; i++)
     {
         // Angle table
@@ -395,15 +386,17 @@ void Grass::Execute(uint32_t delta_time)
     kLitWF = 0.7f * (1.0f - powf(winForce, 4.0f) * 0.7f);
 }
 
+#ifdef _WIN32
+void Grass::Realize(uint32_t)
+{
+    // FX9 never loaded a Grass effect on Windows. The old draw returned
+    // before touching renderer state; leave data loading and Execute intact.
+}
+#else
 void Grass::Realize(uint32_t delta_time)
 {
-#ifdef _WIN32 // Effects
-    if (quality == rq_off || fx_ == nullptr)
-        return;
-#else
     if (quality == rq_off)
         return;
-#endif
     rs->SetTransform(D3DTS_WORLD, CMatrix());
     // Remove textures
     rs->TextureSet(0, -1);
@@ -544,29 +537,17 @@ void Grass::Realize(uint32_t delta_time)
     // recalculate the parameters of the angles
     for (int32_t i = 0; i < 16; i++)
     {
-#ifdef _WIN32 // Effects
-        aAngles[i].z = fabsf(-aAngles[i].y * lDir.x + aAngles[i].x * lDir.z);
-        if (aAngles[i].z < 0.0f)
-            aAngles[i].z = 0.0f;
-        if (aAngles[i].z > 1.0f)
-            aAngles[i].z = 1.0f;
-#else
         consts[i].z = fabsf(-consts[i].y * lDir.x + consts[i].x * lDir.z);
         if (consts[i].z < 0.0f)
             consts[i].z = 0.0f;
         if (consts[i].z > 1.0f)
             consts[i].z = 1.0f;
-#endif
     }
 
     // matrix
     CMatrix view, prj;
     rs->GetTransform(D3DTS_VIEW, view);
     rs->GetTransform(D3DTS_PROJECTION, prj);
-#ifdef _WIN32 // Effects
-    CMatrix cmtx;
-    cmtx.EqMultiply(view, prj);
-#else
     auto &cmtx = (CMatrix &)consts[32];
     cmtx.EqMultiply(view, prj);
     // Source Options
@@ -581,7 +562,6 @@ void Grass::Realize(uint32_t delta_time)
     consts[38].z = lColor.z;
     consts[38].w = m_fDataScale; // 1.f;
     consts[39].y = kLitWF;
-#endif
 
     // Camera position
     CVECTOR pos, ang;
@@ -607,19 +587,7 @@ void Grass::Realize(uint32_t delta_time)
     rs->TextureSet(0, texture);
     rs->TextureSet(1, texture);
     // set constants
-#ifdef _WIN32 // Effects
-    fx_->SetMatrix(hgVP_, cmtx);
-    fx_->SetValue(haAngles_, &aAngles[0], sizeof(D3DXVECTOR3) * 16);
-    fx_->SetValue(haUV_, &aUV[0], sizeof(D3DXVECTOR2) * 16);
-    fx_->SetValue(hlDir_, D3DXVECTOR2(lDir.x, lDir.z), sizeof(D3DXVECTOR2));
-    fx_->SetValue(haColor_, D3DXVECTOR3(aColor.x, aColor.y, aColor.z), sizeof(D3DXVECTOR3));
-    fx_->SetValue(hlColor_, D3DXVECTOR3(lColor.x, lColor.y, lColor.z), sizeof(D3DXVECTOR3));
-    fx_->SetFloat(hkLitWF_, kLitWF);
-    fx_->SetFloat(hfDataScale_, m_fDataScale);
-    fx_->SetValue(haSize_, D3DXVECTOR2(m_fMaxWidth, m_fMaxHeight), sizeof(D3DXVECTOR2));
-#else
     rs->SetVertexShaderConstantF(0, (const float *)consts, sizeof(consts) / sizeof(VSConstant));
-#endif
 
     // Camera position on the map
     int32_t camx = static_cast<int32_t>((pos.x / m_fDataScale - startX) / GRASS_BLK_DST);
@@ -689,6 +657,7 @@ void Grass::Realize(uint32_t delta_time)
         }
     }
 }
+#endif // _WIN32
 
 uint64_t Grass::ProcessMessage(MESSAGE &message)
 {
@@ -1043,19 +1012,4 @@ void Grass::CreateVertexDeclaration() const
         rs->CreateVertexDeclaration(VertexElements, &vertexDecl_);
     }
 
-#ifdef _WIN32 // Effects
-    fx_ = rs->GetEffectPointer("Grass");
-    if (fx_ != nullptr)
-    {
-        hgVP_ = fx_->GetParameterByName(nullptr, "gVP");
-        haAngles_ = fx_->GetParameterByName(nullptr, "aAngles");
-        haUV_ = fx_->GetParameterByName(nullptr, "aUV");
-        hlDir_ = fx_->GetParameterByName(nullptr, "lDir");
-        hkLitWF_ = fx_->GetParameterByName(nullptr, "kLitWF");
-        haColor_ = fx_->GetParameterByName(nullptr, "aColor");
-        hlColor_ = fx_->GetParameterByName(nullptr, "lColor");
-        hfDataScale_ = fx_->GetParameterByName(nullptr, "fDataScale");
-        haSize_ = fx_->GetParameterByName(nullptr, "aSize");
-    }
-#endif
 }

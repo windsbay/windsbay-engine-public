@@ -15,11 +15,6 @@
 #include "grs.h"
 #include "vma.hpp"
 
-#ifdef _WIN32
-// The retained FX9 grass implementation owns its D3DX types.
-#include <d3dx9.h>
-#endif
-
 #define MSG_GRASS_LOAD_DATA 40666
 #define MSG_GRASS_SET_TEXTURE 41666
 #define MSG_GRASS_SET_PARAM 42666
@@ -30,21 +25,7 @@ class Character;
 
 class Grass : public Entity
 {
-#ifdef _WIN32 // Effects
-    static inline ID3DXEffect *fx_;
     static inline IDirect3DVertexDeclaration9 *vertexDecl_;
-    static inline D3DXHANDLE hgVP_;
-    static inline D3DXHANDLE haAngles_;
-    static inline D3DXHANDLE haUV_;
-    static inline D3DXHANDLE hlDir_;
-    static inline D3DXHANDLE hkLitWF_;
-    static inline D3DXHANDLE haColor_;
-    static inline D3DXHANDLE hlColor_;
-    static inline D3DXHANDLE hfDataScale_;
-    static inline D3DXHANDLE haSize_;
-#else
-    static inline IDirect3DVertexDeclaration9 *vertexDecl_;
-#endif
 
 #pragma pack(push, 1)
 
@@ -216,10 +197,7 @@ class Grass : public Entity
     float windAng;
     int32_t initForce;
 
-#ifdef _WIN32 // Effects
-    D3DXVECTOR3 aAngles[16];
-    D3DXVECTOR2 aUV[16];
-#else
+#ifndef _WIN32 // Effects
     VSConstant consts[42];
 #endif
 

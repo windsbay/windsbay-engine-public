@@ -17,14 +17,17 @@ class StormEngine(ConanFile):
 
     # dependencies used in deploy binaries
     # conan-center
-    requires = ["zlib/1.2.13", "spdlog/1.9.2", "fast_float/3.4.0", "mimalloc/2.0.3", "sentry-native/0.6.5",
-    # storm.jfrog.io
-    "directx/9.0@storm/prebuilt", "fmod/2.02.05@storm/prebuilt"]
+    requires = ["zlib/1.2.13", "spdlog/1.9.2", "fast_float/3.4.0", "mimalloc/2.0.3", "sentry-native/0.6.5"]
     # aux dependencies (e.g. for tests)
     build_requires = "catch2/2.13.7"
 
     # optional dependencies
     def requirements(self):
+        # Windows uses the modern Windows SDK and native D3D11. Keep the
+        # historical package only for the existing non-Windows path.
+        if self.settings.os != "Windows":
+            self.requires("directx/9.0@storm/prebuilt")
+        self.requires("fmod/2.02.05@storm/prebuilt")
         if self.settings.os == "Windows":
             # conan-center
             self.requires("7zip/19.00")

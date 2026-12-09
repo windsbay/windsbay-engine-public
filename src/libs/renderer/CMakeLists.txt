@@ -17,9 +17,4 @@ if (WIN32)
     # gpu_timing_* settings now use D3D11 FrameTiming.
     set_source_files_properties("${CMAKE_CURRENT_SOURCE_DIR}/src/gpu_frame_timer.cpp"
         PROPERTIES HEADER_FILE_ONLY TRUE)
-
-    # Only the FX9 implementation needs the old D3DX SDK. Do not propagate
-    # its include path through the native renderer's compatibility API.
-    set_property(SOURCE src/effects.cpp APPEND PROPERTY INCLUDE_DIRECTORIES
-        "$<TARGET_PROPERTY:directx,INTERFACE_INCLUDE_DIRECTORIES>")
 endif()
