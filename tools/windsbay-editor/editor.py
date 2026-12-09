@@ -284,6 +284,13 @@ def main(argv=None):
     lighting.add_argument("--contact-shadows", action="store_true")
     lighting.add_argument("--harbor-water", action="store_true")
     lighting.add_argument("--harbor-shore", action="store_true")
+    controls = sub.add_parser("configure-input", help="Author project-local stock interaction and forward keys")
+    controls.add_argument("project", type=Path)
+    controls.add_argument("--interact", metavar="A-Z")
+    controls.add_argument("--forward", metavar="A-Z")
+    controls.add_argument("--reset", action="store_true", help="restore stock E interaction and W forward")
+    show_controls = sub.add_parser("show-input", help="Read project-local stock input bindings")
+    show_controls.add_argument("project", type=Path)
     show = sub.add_parser("show-lighting", help="Read the authored D3D11 environment settings")
     show.add_argument("project", type=Path)
     observer = sub.add_parser("configure-trigger-observer", help="Select the native position source for trigger zones")
@@ -619,6 +626,12 @@ def main(argv=None):
                 else:
                     result = configure_transition(project, options.object, options.trigger, options.alternate,
                                                   replace_existing=options.replace_existing)
+            elif command == "configure-input":
+                from scene_input import configure_input
+                result = configure_input(project, interact=options.interact, forward=options.forward, reset=options.reset)
+            elif command == "show-input":
+                from scene_input import show_input
+                result = show_input(project)
             elif command == "configure-lighting":
                 from scene_lighting import configure_lighting
                 result = configure_lighting(project, options.profile, sunShadows=options.sun_shadows,

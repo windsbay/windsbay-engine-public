@@ -854,9 +854,11 @@ class Project:
             from scene_clip_transitions import resolve_transitions
             from scene_lighting import apply_staged_lighting
             from scene_camera import apply_staged_start_camera
+            from scene_input import apply_staged_input
 
             apply_staged_lighting(destination)
             apply_staged_start_camera(destination)
+            apply_staged_input(destination)
 
             # All quality variants and source assets stay intact; only the
             # isolated output adds GM texture aliases to its launch script.

@@ -380,3 +380,29 @@ signature. System Windows/Visual C++ runtime prerequisites still apply.
 
 This is an internal package workflow for the existing PCM capability and not a
 general PCM build allow-list, release, rights clearance, or alternate audio API.
+
+### Project-local keys for the stock native controller
+
+    python -B -X utf8 editor.py show-input "C:/path/to/Project"
+    python -B -X utf8 editor.py configure-input "C:/path/to/Project" --interact F --forward I
+    python -B -X utf8 editor.py configure-input "C:/path/to/Project" --reset
+
+These optional bindings control the stock interaction edge and forward
+camera movement in this project alone. Omit either flag to keep its current
+key. The defaults are physical E and W. A/D left/right, S back and Escape
+exit remain fixed; keys must be distinct physical A-Z scancodes, not
+localized text characters, scan-code numbers or key chords. No reassignment
+to a fixed movement key, no OS, launcher, game or other-project setting.
+On a non-English keyboard those physical positions may have different
+printed glyphs.
+
+Configure-input writes only the project descriptor. The ordinary preview
+or guarded package regenerates the two stock controller input arguments in
+a detached project copy. It retains WindsBayHeldKey as the production key
+provider and preserves the existing movement, camera, interaction and edge
+behavior. Incompatible custom controllers are refused; the feature is not a
+general gameplay action map. A held key triggers only the existing rising
+edge; release and press again, or open a fresh ordinary process. The
+first-party reference-scene-pair can be built with alternate layouts and
+these bindings without changing either layout or extension.
+

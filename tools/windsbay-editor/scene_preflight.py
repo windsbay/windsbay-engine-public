@@ -12,6 +12,7 @@ from scene_clip_transitions import TRANSITION_PATH, resolve_transitions
 from npc_scene_actions import NPC_ACTION_PATH, read_npc_actions, require_action_budget
 from scene_lighting import LIGHTING_PATH, read_lighting
 from scene_camera import CAMERA_PATH, read_start_camera, runtime_camera_scripts
+from scene_input import INPUT_PATH, read_input, runtime_input_script
 
 
 def scene_preflight(project):
@@ -86,6 +87,10 @@ def scene_preflight(project):
                 runtime_camera_scripts(project.root, camera)
         except (OSError, ValueError, KeyError, TypeError) as error:
             issue(None, CAMERA_PATH, str(error))
+        try:
+            runtime_input_script(project.root, read_input(project.root))
+        except (OSError, ValueError, KeyError, TypeError) as error:
+            issue(None, INPUT_PATH, str(error))
         try:
             read_lighting(project.root)
         except (OSError, ValueError, KeyError, TypeError) as error:
