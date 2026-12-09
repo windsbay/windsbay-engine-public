@@ -2,8 +2,9 @@
 from copy import copy
 from pathlib import Path
 import math
+import hashlib
 
-from project_export import _plain_path
+from project_export import _hash_file, _plain_path
 from project_model import (
     MANIFEST, SCENE, Project, ProjectError, check_version, exact_fields,
     existing, json_bytes, parse_object, read_json, require_plain,
@@ -107,16 +108,28 @@ def materialize_pair(stage, items):
     snapshot.parent.mkdir()
     snapshot.write_bytes(json_bytes({"sceneSchemaVersion": 1, "objects": [item.as_data() for item in items]}))
     required = staged.required | {_SNAPSHOT.as_posix()}
-    for obj in items:
+    # A checkpoint made against another authored layout or different collision/
+    # render asset bytes may not restore even when its project ID still matches.
+    closure = set()
+    for obj in (*staged.objects, *items):
         path = f"resource/models/{obj.model}.gm"
-        required.add(path)
+        closure.add(path)
         textures, _ = gm_info(stage / path)
-        required.update(textures)
+        closure.update(textures)
+    required.update(closure)
+    fingerprint = hashlib.sha256(json_bytes([
+        "windsbay-static-pair-checkpoint-layout-v1", staged.id,
+        [item.as_data() for item in staged.objects], [item.as_data() for item in items],
+        [[path, _hash_file(stage / path)[0]] for path in sorted(closure)],
+    ])).hexdigest()
     (stage / MANIFEST).write_bytes(json_bytes({**staged.manifest, "requiredResources": sorted(required)}))
     generated = _RUNTIME.read_text(encoding="ascii")
     marker = "// WB_PAIR_OBJECT_LISTS"
     if generated.count(marker) != 1:
         raise ProjectError("Invalid scene-pair runtime list marker.")
-    generated = generated.replace(marker, "\n\n".join((_build_list("Primary", staged.objects),
-                                                      _build_list("Alternate", items))))
+    generated = generated.replace(marker, "\n\n".join((
+        f'string WBEditorScenePairProject() {{ return "{staged.id}"; }}',
+        f'string WBEditorScenePairLayout() {{ return "{fingerprint}"; }}',
+        _build_list("Primary", staged.objects), _build_list("Alternate", items),
+    )))
     (stage / "program/editor_objects.c").write_text(generated, encoding="ascii", newline="\n")

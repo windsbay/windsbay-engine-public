@@ -7,6 +7,7 @@
 #include "s_import_func.h"
 #include "v_s_stack.h"
 #include "windsbay_async_slice_save.h"
+#include "windsbay_scene_pair_checkpoint.h"
 
 #include <spdlog/spdlog.h>
 
@@ -270,6 +271,115 @@ uint32_t QuestSavedValue(VS_STACK *stack)
     return IFUNCRESULT_OK;
 }
 
+
+// Separate VM library: do not add exports to the existing quest/slice import
+// table. Older script entrypoints need exactly the symbols they declared.
+windsbay::pair_checkpoint::Record loadedPair;
+
+bool PopPairText(VS_STACK *stack, std::string &text)
+{
+    auto *value = stack->Pop();
+    if (!value) return false;
+    const auto str = value->GetString();
+    if (!str) return false;
+    text = str;
+    return true;
+}
+
+bool PopPairIdentity(VS_STACK *stack, windsbay::pair_checkpoint::Identity &id)
+{
+    return PopPairText(stack, id.event) && PopPairText(stack, id.layout) && PopPairText(stack, id.project);
+}
+
+uint32_t ReadPairCheckpoint(VS_STACK *stack)
+{
+    using namespace windsbay::pair_checkpoint;
+    loadedPair = {};
+    Identity id;
+    if (!PopPairIdentity(stack, id)) return IFUNCRESULT_FAILED;
+    auto *result = stack->Push();
+    if (!result) return IFUNCRESULT_FAILED;
+    try
+    {
+        result->Set(static_cast<int32_t>(Valid(id) ? Read(fs::GetStashPath(), id, loadedPair) : Invalid));
+    }
+    catch (...) { result->Set(static_cast<int32_t>(Unavailable)); }
+    return IFUNCRESULT_OK;
+}
+
+uint32_t CommitPairCheckpoint(VS_STACK *stack)
+{
+    using namespace windsbay::pair_checkpoint;
+    auto *progress = stack->Pop();
+    if (!progress) return IFUNCRESULT_FAILED;
+    Record proposed;
+    proposed.progress = progress->GetInt();
+    if (!PopPairText(stack, proposed.scene)) return IFUNCRESULT_FAILED;
+    auto *expected = stack->Pop();
+    if (!expected) return IFUNCRESULT_FAILED;
+    const auto revision = expected->GetInt();
+    if (!PopPairIdentity(stack, proposed.identity)) return IFUNCRESULT_FAILED;
+    auto *result = stack->Push();
+    if (!result) return IFUNCRESULT_FAILED;
+    try { result->Set(static_cast<int32_t>(Commit(fs::GetStashPath(), std::move(proposed), revision))); }
+    catch (...) { result->Set(static_cast<int32_t>(Unavailable)); }
+    return IFUNCRESULT_OK;
+}
+
+uint32_t PairCheckpointScene(VS_STACK *stack)
+{
+    auto *result = stack->Push();
+    if (!result) return IFUNCRESULT_FAILED;
+    result->Set(loadedPair.scene.c_str());
+    return IFUNCRESULT_OK;
+}
+
+uint32_t PairCheckpointRevision(VS_STACK *stack)
+{
+    auto *result = stack->Push();
+    if (!result) return IFUNCRESULT_FAILED;
+    result->Set(static_cast<int32_t>(loadedPair.revision));
+    return IFUNCRESULT_OK;
+}
+
+uint32_t PairCheckpointProgress(VS_STACK *stack)
+{
+    auto *result = stack->Push();
+    if (!result) return IFUNCRESULT_FAILED;
+    result->Set(static_cast<int32_t>(loadedPair.progress));
+    return IFUNCRESULT_OK;
+}
+
+class WINDSBAY_PAIR_CHECKPOINT_SCRIPT_LIBRARY final : public SCRIPT_LIBRIARY
+{
+  public:
+    bool Init() override
+    {
+        IFUNCINFO info{};
+        info.pReturnValueName = "int";
+        info.nArguments = 3;
+        info.pFuncName = "WindsBayReadPairCheckpoint";
+        info.pFuncAddress = ReadPairCheckpoint;
+        core.SetScriptFunction(&info);
+        info.nArguments = 6;
+        info.pFuncName = "WindsBayCommitPairCheckpoint";
+        info.pFuncAddress = CommitPairCheckpoint;
+        core.SetScriptFunction(&info);
+        info.nArguments = 0;
+        info.pFuncName = "WindsBayPairCheckpointRevision";
+        info.pFuncAddress = PairCheckpointRevision;
+        core.SetScriptFunction(&info);
+        info.pFuncName = "WindsBayPairCheckpointProgress";
+        info.pFuncAddress = PairCheckpointProgress;
+        core.SetScriptFunction(&info);
+        info.pReturnValueName = "string";
+        info.pFuncName = "WindsBayPairCheckpointScene";
+        info.pFuncAddress = PairCheckpointScene;
+        core.SetScriptFunction(&info);
+        return true;
+    }
+};
+
 class WINDSBAY_QUEST_SCRIPT_LIBRARY final : public SCRIPT_LIBRIARY
 {
   public:
@@ -447,3 +557,4 @@ class WindsBayQuestHud final : public Entity
 
 CREATE_CLASS(WindsBayQuestHud)
 CREATE_SCRIPTLIBRIARY(WINDSBAY_QUEST_SCRIPT_LIBRARY)
+CREATE_SCRIPTLIBRIARY(WINDSBAY_PAIR_CHECKPOINT_SCRIPT_LIBRARY)
