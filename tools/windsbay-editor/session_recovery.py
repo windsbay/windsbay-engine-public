@@ -1,8 +1,12 @@
 """Project-local identity with a separate editor profile for unsaved scene recovery."""
 
+from copy import copy
+from dataclasses import dataclass
 import hashlib
 import os
 from pathlib import Path
+import re
+import tempfile
 
 from project_model import SCENE, ProjectError, exact_fields, json_bytes, parse_object, read_json, require_plain, replace_bytes
 
@@ -13,6 +17,30 @@ def location_id(project):
 
 def base_hash(project):
     return hashlib.sha256(project.saved_data).hexdigest()
+
+
+@dataclass(frozen=True)
+class RecoveryDraft:
+    snapshot_sha256: str
+    base_sha256: str
+    objects: tuple
+    selection: str | None
+
+    def report(self):
+        return {"recoverable": True, "snapshotSHA256": self.snapshot_sha256,
+                "savedSceneSHA256": self.base_sha256, "objectCount": len(self.objects),
+                "selection": self.selection}
+
+
+def _candidate(project, objects):
+    # Preflight reads the authored project and the recovered in-memory scene;
+    # never make rejected draft objects visible to the editor or disk.
+    from scene_preflight import require_preflight, scene_preflight
+
+    candidate = copy(project)
+    candidate.objects = list(objects)
+    require_preflight(scene_preflight(candidate))
+    return candidate
 
 
 class SessionRecovery:
@@ -49,11 +77,11 @@ class SessionRecovery:
         # Keep the existing file slot but mark the snapshot intentionally discarded.
         replace_bytes(path, json_bytes({"version": 1, "discarded": True}))
 
-    def load(self, project):
+    def inspect(self, project):
         if not project.editable or not os.path.lexists(self.path(project)):
             return None
         require_plain(self.root, directory=True)
-        data, _ = read_json(self.path(project))
+        data, raw = read_json(self.path(project))
         if data == {"version": 1, "discarded": True}:
             return None
         exact_fields(data, {"version", "project", "base", "scene", "selection"}, "Восстановление")
@@ -72,9 +100,134 @@ class SessionRecovery:
         ids = {obj.id.casefold() for obj in objects}
         if len(ids) != len(objects):
             raise ProjectError("Сохранённый сеанс содержит повторяющиеся имена объектов.")
-        for obj in objects:
-            project.require_model(obj.model)
+        _candidate(project, objects)
         selected = data["selection"]
         if selected is not None and (not isinstance(selected, str) or selected not in {obj.id for obj in objects}):
             selected = None
-        return objects, selected
+        return RecoveryDraft(hashlib.sha256(raw).hexdigest(), data["base"], tuple(objects), selected)
+
+    def load(self, project):
+        draft = self.inspect(project)
+        return (list(draft.objects), draft.selection) if draft is not None else None
+
+    def fork(self, project, destination, expected_sha256):
+        from project_export import _plain_path
+        from project_model import Project, existing
+
+        project.require_editable()
+        if os.name != "nt":
+            raise ProjectError("Publishing a recovery fork needs the Windows native editor.")
+        if not isinstance(expected_sha256, str) or not re.fullmatch(r"[0-9a-fA-F]{64}", expected_sha256):
+            raise ProjectError("Supply the SHA-256 reported by recover-scene --inspect.")
+        dest = Path(destination).absolute()
+        if dest.resolve().is_relative_to(project.root):
+            raise ProjectError("Choose a new recovery folder outside the source project.")
+        _plain_path(dest.parent, directory=True)
+        if existing(dest):
+            raise ProjectError("Recovery refuses to overwrite an existing folder or file.")
+        draft = self.inspect(project)
+        if draft is None or draft.snapshot_sha256 != expected_sha256.lower():
+            raise ProjectError("The recovery snapshot changed or no longer exists; inspect it again.")
+        candidate = copy(project)
+        candidate.objects = list(draft.objects)  # inspect already preflighted the source
+        with tempfile.TemporaryDirectory(prefix=".wb-recovery-", dir=dest.parent) as folder:
+            stage = Path(folder) / "project"
+            _write_detached(candidate, stage)
+            reopened = Project(stage)
+            if reopened.scene_data() != candidate.scene_data():
+                raise ProjectError("Recovery scene readback differs from its snapshot.")
+            _candidate(reopened, reopened.objects)
+            # Refuse to publish on a moved base or replaced draft, even if both
+            # were valid when review started. Nobody else is asked to write.
+            original = project.root / SCENE
+            snapshot = self.path(project)
+            require_plain(original)
+            require_plain(snapshot)
+            if (original.read_bytes() != project.saved_data
+                    or hashlib.sha256(snapshot.read_bytes()).hexdigest() != draft.snapshot_sha256):
+                raise ProjectError("The source scene or recovery snapshot changed while preparing the fork.")
+            # On Windows rename into an occupied destination fails rather than
+            # replacing it, including when another tool creates it after our check.
+            stage.rename(dest)
+        return {**draft.report(), "path": str(dest), "sourceUnchanged": True}
+
+
+def _write_detached(project, stage):
+    """Write only the stock native editor scaffold and active authored closure."""
+    from shutil import copyfile
+    from project_export import _plain_path
+    from project_model import MANIFEST, existing, validate_resource
+    from resource_index import gm_info
+    from scene_actions import ACTION_PATH
+    from scene_audio import AUDIO_PATH, audio_dependencies, read_scene_audio
+    from scene_bindings import build_bindings
+    from scene_camera import CAMERA_PATH
+    from scene_clip_transitions import TRANSITION_PATH
+    from scene_lighting import LIGHTING_PATH
+    from scene_triggers import OBSERVER_PATH, TRIGGER_PATH, read_scene_triggers
+    from npc_scene_actions import NPC_ACTION_PATH
+
+    template = Path(__file__).parent / "template/program"
+    if project.extension or (project.manifest["entry"],project.manifest["diagnosticEntry"]) != ("editor_scene.c","editor_check.c"):
+        raise ProjectError("Detached recovery supports the stock editor entry without a custom script extension.")
+    # A fork is an editable source project, not a copy of previously generated
+    # scripts. Restrict the bootstrap to the audited ordinary stock variants.
+    scaffolds = {}
+    for name in ("editor_world.c","editor_scene.c","editor_check.c","editor_environment.c"):
+        current = project.root / "program" / name
+        _plain_path(current)
+        data = current.read_bytes()
+        canonical = data.replace(b"\r\n",b"\n")
+        allowed = {(template / name).read_bytes().replace(b"\r\n",b"\n")}
+        if name == "editor_environment.c":
+            allowed |= {b"int EditorLoadEnvironment() { return 1; }\n",
+                        b"int EditorLoadEnvironment() { return EditorAddWater(); }\n"}
+        if canonical not in allowed:
+            raise ProjectError(f"Detached recovery cannot copy a custom native scaffold: program/{name}")
+        scaffolds[name] = data
+
+    _, bindings, _ = build_bindings(project.root, project.objects)
+    triggered = read_scene_triggers(project.root)
+    paths = project.required | bindings | audio_dependencies(read_scene_audio(project.root, triggered))
+    paths.update(f"resource/models/{item.model}.gm" for item in project.objects)
+    sidecars = {ACTION_PATH,AUDIO_PATH,CAMERA_PATH,TRANSITION_PATH,LIGHTING_PATH,
+                OBSERVER_PATH,TRIGGER_PATH,NPC_ACTION_PATH}
+    paths.update(path for path in sidecars if existing(project.root / path))
+    for rel in sorted(paths):
+        if rel.startswith("resource/models/") and rel.endswith(".gm"):
+            model = project.root / rel
+            _plain_path(model)
+            textures, _ = gm_info(model)
+            paths.update(textures)
+    kinds = {
+        "models": (".gm",),
+        "textures": (".dds",".png",".jpg",".jpeg",".tga",".tx"),
+        "techniques": (".fx",),
+        "sounds": (".wav",),
+        "animations": (".clip.json",".glb"),
+        "materials": (".material.json",),
+    }
+    for rel in sorted(paths):
+        if validate_resource(rel) != rel:
+            raise ProjectError(f"Unsupported detached resource path: {rel}")
+        _, folder, *parts = rel.split("/")
+        if not parts or not (rel == "resource/ini/fonts.ini" or rel in sidecars
+                             or any(rel.endswith(ext) for ext in kinds.get(folder, ()))):
+            raise ProjectError(f"Detached recovery cannot copy an unrecognized resource: {rel}")
+        _plain_path(project.root / rel)
+    # Keep the original project identity and engine config byte for byte.
+    # Do not copy editor profiles, top-level files, scripts, or unused assets.
+    program = stage / "program"
+    program.mkdir(parents=True)
+    (stage / "resource").mkdir()
+    for name, data in scaffolds.items():
+        (program / name).write_bytes(data)
+    (program / "editor_objects.c").write_bytes(b"int SpawnEditorObjects() { return 1; }\n")
+    (program / "editor_extension.c").write_bytes(b"void WindsBayExtensionReady() {}\n")
+    for name in (MANIFEST, "engine.ini", *sorted(paths)):
+        source = project.root / name
+        _plain_path(source)
+        target = stage / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        copyfile(source,target)
+    (stage / SCENE).write_bytes(json_bytes(project.scene_data()))

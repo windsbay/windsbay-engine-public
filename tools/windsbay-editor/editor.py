@@ -343,6 +343,12 @@ def main(argv=None):
     bound = sub.add_parser("object-resources", help="проверить фактические ресурсы объекта")
     bound.add_argument("project", type=Path)
     bound.add_argument("id")
+    recovery = sub.add_parser("recover-scene", help="Inspect or safely fork a validated unsaved editor recovery")
+    recovery.add_argument("project", type=Path)
+    recovery_mode = recovery.add_mutually_exclusive_group(required=True)
+    recovery_mode.add_argument("--inspect", action="store_true")
+    recovery_mode.add_argument("--to", type=Path, help="New recovery project folder on Windows")
+    recovery.add_argument("--sha256", help="Pin the exact recovery snapshot reported by --inspect")
     verify_bundle = sub.add_parser("verify-export", help="проверить ZIP экспорта без распаковки и запуска")
     verify_bundle.add_argument("archive", type=Path)
     verify_bundle.add_argument("--sha256", help="ожидаемый SHA-256 архива из независимого источника")
@@ -473,6 +479,16 @@ def main(argv=None):
             elif command == "make-group":
                 from scene_selection import resolve_selection_ids
                 result = make_group(project, options.group,resolve_selection_ids(project,options.members))
+            elif command == "recover-scene":
+                from session_recovery import SessionRecovery
+                recovery = SessionRecovery()
+                if options.inspect:
+                    if options.sha256:
+                        raise ProjectError("Use --sha256 with --to, not --inspect.")
+                    draft = recovery.inspect(project)
+                    result = draft.report() if draft is not None else {"recoverable": False}
+                else:
+                    result = recovery.fork(project, options.to, options.sha256)
             elif command == "export-group-kit":
                 from group_package import export_group_kit
                 result = export_group_kit(project, options.group, options.archive)
