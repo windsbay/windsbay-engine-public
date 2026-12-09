@@ -659,7 +659,21 @@ bool DX9RENDER::Init()
         // WB-RM-1502: opt in via a project profile; legacy keeps approved port visuals unchanged.
         ini->ReadString(nullptr, "d3d11_lighting", str, sizeof(str), "legacy");
         const auto lighting = windsbay::graphics::ParseLightingPreset(str);
-        d3d11Geometry->SetLightingPreset(lighting);
+        char authoredDirection[128]{};
+        if (ini->ReadString(nullptr, "d3d11_sun_direction", authoredDirection, sizeof(authoredDirection), ""))
+        {
+            if (lighting == windsbay::graphics::LightingPreset::Legacy ||
+                ini->GetInt(nullptr, "d3d11_shadows", 0) != 0 ||
+                ini->GetInt(nullptr, "d3d11_contact_shadows", 0) != 0 ||
+                ini->GetInt(nullptr, "d3d11_water", 0) != 0 ||
+                ini->GetInt(nullptr, "d3d11_harbor_shore", 0) != 0)
+                throw std::invalid_argument("Authored sun direction requires non-legacy direct only lighting");
+            const auto sun = windsbay::graphics::ParseSunDirection(authoredDirection);
+            d3d11Geometry->SetLightingPreset(lighting, &sun);
+            spdlog::info("WB_D3D11_AUTHORED_SUN x={} y={} z={}", sun.x, sun.y, sun.z);
+        }
+        else
+            d3d11Geometry->SetLightingPreset(lighting);
         d3d11Geometry->EnableTextureMips(ini->GetInt(nullptr, "d3d11_texture_mips", 0) != 0);
         const bool shadows = lighting != windsbay::graphics::LightingPreset::Legacy &&
                              ini->GetInt(nullptr, "d3d11_shadows", 0) != 0;

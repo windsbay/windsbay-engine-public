@@ -278,6 +278,8 @@ def main(argv=None):
     lighting = sub.add_parser("configure-lighting", help="Author native D3D11 environment lighting")
     lighting.add_argument("project", type=Path)
     lighting.add_argument("profile", choices=PROFILES)
+    lighting.add_argument("--sun-direction", type=float, nargs=3, metavar=("X", "Y", "Z"),
+                          help="author one above-horizon D3D11 directional source; requires direct-only rendering")
     lighting.add_argument("--sun-shadows", action="store_true")
     lighting.add_argument("--contact-shadows", action="store_true")
     lighting.add_argument("--harbor-water", action="store_true")
@@ -621,7 +623,7 @@ def main(argv=None):
                 from scene_lighting import configure_lighting
                 result = configure_lighting(project, options.profile, sunShadows=options.sun_shadows,
                     contactShadows=options.contact_shadows, harborWater=options.harbor_water,
-                    harborShore=options.harbor_shore)
+                    harborShore=options.harbor_shore, sun_direction=options.sun_direction)
             elif command == "show-lighting":
                 from scene_lighting import read_lighting
                 project.require_editable()

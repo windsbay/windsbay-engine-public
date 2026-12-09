@@ -19,7 +19,8 @@ class GameGeometry
     GameGeometry(HWND window, bool software, bool fastContact = false, bool lodContact = false);
     void ConfigureTiming(const std::filesystem::path &path, uint32_t warmupFrames, uint32_t sampleFrames)
     { device_.ConfigureTiming(path, warmupFrames, sampleFrames); }
-    void SetLightingPreset(LightingPreset preset) { device_.SetLightingPreset(preset); }
+    void SetLightingPreset(LightingPreset preset, const DirectX::XMFLOAT3 *authoredSun = nullptr)
+    { device_.SetLightingPreset(preset, authoredSun); }
     void EnableSunShadows(bool enabled) { shadowsEnabled_ = enabled; }
     size_t ShadowCasterCount() const { return shadowCasterCount_; }
     void EnableContactShadows(bool enabled) { contactEnabled_ = enabled; }

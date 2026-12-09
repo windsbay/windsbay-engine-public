@@ -7,6 +7,7 @@
 #include <array>
 #include <bit>
 #include <chrono>
+#include <charconv>
 #include <iomanip>
 #include <locale>
 #include <system_error>
@@ -898,8 +899,44 @@ LightingPreset ParseLightingPreset(std::string_view name)
     throw std::invalid_argument("D3D11 lighting preset must be legacy, day, dusk, day-low, overcast or coastal-day");
 }
 
-void RenderDevice::SetLightingPreset(LightingPreset preset)
+DirectX::XMFLOAT3 ParseSunDirection(std::string_view value)
 {
+    constexpr auto limit = std::bit_cast<uint32_t>(1.0f);
+    constexpr auto magnitude = uint32_t{0x7fffffffu};
+    const auto invalid = [] {
+        return std::invalid_argument("d3d11_sun_direction requires finite X,Y,Z within [-1,1], pointing above the horizon");
+    };
+    if (value.empty() || value.size() > 96)
+        throw invalid();
+    std::array<float, 3> point{};
+    for (size_t i = 0; i < point.size(); ++i)
+    {
+        const auto comma = value.find(',');
+        if ((i + 1 == point.size()) != (comma == std::string_view::npos))
+            throw invalid();
+        const auto part = value.substr(0, comma);
+        const auto last = part.data() + part.size();
+        const auto parsed = std::from_chars(part.data(), last, point[i], std::chars_format::general);
+        // Bit-level magnitude also rejects INF and NaN under /fp:fast.
+        if (parsed.ec != std::errc{} || parsed.ptr != last ||
+            (std::bit_cast<uint32_t>(point[i]) & magnitude) > limit)
+            throw invalid();
+        if (comma != std::string_view::npos)
+            value.remove_prefix(comma + 1);
+    }
+    const auto length2 = point[0] * point[0] + point[1] * point[1] + point[2] * point[2];
+    if (point[1] <= 0.0001f || length2 < 0.000001f)
+        throw invalid();
+    DirectX::XMFLOAT3 normalized{};
+    DirectX::XMStoreFloat3(&normalized, DirectX::XMVector3Normalize(
+        DirectX::XMVectorSet(point[0], point[1], point[2], 0.f)));
+    return normalized;
+}
+
+void RenderDevice::SetLightingPreset(LightingPreset preset, const DirectX::XMFLOAT3 *authoredSun)
+{
+    if (preset == LightingPreset::Legacy && authoredSun)
+        throw std::invalid_argument("d3d11_sun_direction requires a non-legacy lighting preset");
     LightConstants data{};
     if (preset != LightingPreset::Legacy)
     {
@@ -907,6 +944,10 @@ void RenderDevice::SetLightingPreset(LightingPreset preset)
         const auto direction = dusk ? DirectX::XMVectorSet(0.83f, 0.29f, -0.46f, 0.f)
                                     : DirectX::XMVectorSet(-0.4f, 1.f, -0.5f, 0.f);
         DirectX::XMStoreFloat3(&data.sunDirection, DirectX::XMVector3Normalize(direction));
+        // Change just the direction this preset uploads to the native shader.
+        // Authored values are already validated and normalized at project boot.
+        if (authoredSun)
+            data.sunDirection = *authoredSun;
         data.enabled = 1;
         data.sunRadiance = dusk ? DirectX::XMFLOAT3{1.60f, 0.56f, 0.24f} : DirectX::XMFLOAT3{2.25f, 2.05f, 1.82f};
         data.skyIrradiance = dusk ? DirectX::XMFLOAT4{0.25f, 0.32f, 0.57f, 0.f}

@@ -20,6 +20,7 @@ TEMPLATE = HERE / "template"
 
 
 _NATIVE_MARKERS = (b"WB_D3D11_BACKEND", b"WB_D3D11_GAME", b"WB_D3D11_FRAME")
+_AUTHORED_SUN = b"WB_D3D11_AUTHORED_SUN"
 _NATIVE_FRAME = re.compile(r"WB_D3D11_FRAME draws=([1-9]\d*)\s+[^\r\n]*\bdx9_loaded=0\b")
 _NATIVE_DRIVER = re.compile(r"WB_D3D11_GAME driver=(hardware|warp)\s+feature=(0x[0-9a-f]+)\b", re.I)
 _DX9_FRAME = re.compile(r"WB_D3D11_FRAME[^\r\n]*\bdx9_loaded=[1-9]\d*\b")
@@ -31,7 +32,7 @@ def defaults():
     return HERE.parent / "runtime", HERE.parent / "launcher" / "Start WindsBay Project.ps1"
 
 
-def require_native_runtime(executable):
+def require_native_runtime(executable, *, authored_sun=False):
     """Check release compatibility before starting a process; not a signature check."""
     executable = Path(executable)
     if not executable.is_file():
@@ -47,6 +48,8 @@ def require_native_runtime(executable):
             native_header = False
         if native_header:
             pending = set(_NATIVE_MARKERS)
+            if authored_sun:
+                pending.add(_AUTHORED_SUN)
             overlap = max(map(len, pending)) - 1
             tail = b""
             file.seek(0)
@@ -56,7 +59,14 @@ def require_native_runtime(executable):
                 if not pending:
                     return executable
                 tail = data[-overlap:]
+            if authored_sun and pending == {_AUTHORED_SUN}:
+                raise ProjectError("This D3D11 runtime does not support authored sun direction; choose a current runtime.")
     raise ProjectError("Несовместимый runtime: нужен Windows x64 WindsBay с Direct3D 11. DX9 не запускается.")
+
+
+def scene_uses_authored_sun(root):
+    from scene_lighting import read_lighting
+    return "sunDirection" in (read_lighting(root) or {})
 
 
 def runtime_readiness(release, launcher):
@@ -126,7 +136,8 @@ def launch(project, release, launcher, instance, diagnostic=False, *, adapter="h
     instance = outside(project, instance)
     launcher = Path(launcher).absolute()
     release = Path(release).absolute()
-    origin = require_native_runtime(release / "engine.exe")
+    authored_sun = scene_uses_authored_sun(project.root)
+    origin = require_native_runtime(release / "engine.exe", authored_sun=authored_sun)
     if not launcher.is_file():
         raise ProjectError("Не найден Start WindsBay Project.ps1. Укажи --launcher.")
     shell = shutil.which("pwsh")
@@ -136,6 +147,11 @@ def launch(project, release, launcher, instance, diagnostic=False, *, adapter="h
     with tempfile.TemporaryDirectory(prefix="windsbay-preview-", dir=instance.parent) as temp:
         stage = Path(temp) / "project"
         project.materialize(stage)
+        # Recheck the detached descriptor, not just the editable source if it
+        # changed while materializing. Never start an older renderer silently.
+        if scene_uses_authored_sun(stage) and not authored_sun:
+            require_native_runtime(origin, authored_sun=True)
+            authored_sun = True
         command = [
             shell, "-NoLogo", "-NoProfile", "-File", str(HERE / "prepare_launch.ps1"),
             "-Launcher", str(launcher), "-Release", str(release),
@@ -155,7 +171,7 @@ def launch(project, release, launcher, instance, diagnostic=False, *, adapter="h
     executable = Path(details["Executable"])
     # The launcher may copy the binary. Verify the actual target before starting.
     if executable.resolve() != origin.resolve():
-        require_native_runtime(executable)
+        require_native_runtime(executable, authored_sun=authored_sun)
     configure_native_backend(scene / "engine.ini", adapter)
     temp_dir = str(scene / "temp")
     environment = {**os.environ, "WINDSBAY_PROFILE_DIR": details["ProfileDirectory"],
@@ -195,12 +211,15 @@ def export(project, release, launcher, destination, *, alternate_scene=None):
     if alternate_scene is not None:
         from scene_pair import read_alternate
         pair = read_alternate(project, alternate_scene)
-    require_native_runtime(Path(release) / "engine.exe")
+    authored_sun = scene_uses_authored_sun(project.root)
+    release_executable = require_native_runtime(Path(release) / "engine.exe", authored_sun=authored_sun)
     destination = outside(project, destination)
     require_plain(destination.parent, directory=True)
     with tempfile.TemporaryDirectory(prefix="windsbay-export-", dir=destination.parent) as temp:
         stage = Path(temp) / "project"
         project.materialize(stage)
+        if scene_uses_authored_sun(stage) and not authored_sun:
+            require_native_runtime(release_executable, authored_sun=True)
         if pair is not None:
             from scene_pair import materialize_pair
             materialize_pair(stage, pair)

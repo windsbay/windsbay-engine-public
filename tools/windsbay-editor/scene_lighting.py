@@ -8,6 +8,7 @@ from project_model import (
 
 LIGHTING_PATH = "resource/environment/windsbay.lighting.json"
 PROFILES = ("legacy", "day", "dusk", "day-low", "overcast", "coastal-day")
+SUN_KEY = "d3d11_sun_direction"
 FEATURES = {
     "sunShadows": "d3d11_shadows",
     "contactShadows": "d3d11_contact_shadows",
@@ -15,12 +16,15 @@ FEATURES = {
     "harborShore": "d3d11_harbor_shore",
 }
 OWNED = re.compile(rb"^[ \t]*(?:" + b"|".join(key.encode("ascii") for key in
-                   ("d3d11_lighting", *FEATURES.values())) + rb")[ \t]*=", re.I)
+                   ("d3d11_lighting", SUN_KEY, *FEATURES.values())) + rb")[ \t]*=", re.I)
 
 
 def validated_lighting(data):
     check_version(data, "lightingSchemaVersion")
-    exact_fields(data, {"lightingSchemaVersion", "profile", *FEATURES}, LIGHTING_PATH)
+    fields = {"lightingSchemaVersion", "profile", *FEATURES}
+    if "sunDirection" in data:
+        fields.add("sunDirection")
+    exact_fields(data, fields, LIGHTING_PATH)
     if data["profile"] not in PROFILES:
         raise ProjectError("Unsupported native D3D11 lighting profile.")
     if any(type(data[field]) is not bool for field in FEATURES):
@@ -29,6 +33,14 @@ def validated_lighting(data):
         raise ProjectError("The legacy lighting profile does not support scene lighting features.")
     if data["harborShore"] and not data["harborWater"]:
         raise ProjectError("Harbor shore lighting requires harbor water.")
+    if "sunDirection" in data:
+        if data["profile"] == "legacy" or any(data[field] for field in FEATURES):
+            raise ProjectError("Authored sun direction requires a non-legacy direct-only lighting profile.")
+        sun = data["sunDirection"]
+        if (not isinstance(sun, list) or len(sun) != 3 or
+                not all(type(v) in (float, int) and -1 <= v <= 1 for v in sun) or
+                sun[1] < 0.001 or sum(v * v for v in sun) < 0.00001):
+            raise ProjectError("Sun direction needs three finite X,Y,Z within [-1,1], pointing above the horizon.")
     return data
 
 
@@ -43,9 +55,12 @@ def read_lighting(root):
     return validated_lighting(data)
 
 
-def configure_lighting(project, profile, **features):
+def configure_lighting(project, profile, *, sun_direction=None, **features):
     project.require_editable()
-    data = validated_lighting(dict(lightingSchemaVersion=1, profile=profile, **features))
+    data = dict(lightingSchemaVersion=1, profile=profile, **features)
+    if sun_direction is not None:
+        data["sunDirection"] = sun_direction
+    data = validated_lighting(data)
     target = project.root / LIGHTING_PATH
     with locked_project(project.root):
         require_plain(project.root / "resource", directory=True)
@@ -71,6 +86,9 @@ def apply_staged_lighting(root):
     newline = b"\r\n" if b"\r\n" in text else b"\n"
     keys = [("d3d11_lighting", data["profile"])]
     keys.extend((key, int(data[field])) for field, key in FEATURES.items())
+    if "sunDirection" in data:
+        # Preserve numeric precision and give the native bootstrap one complete value.
+        keys.append((SUN_KEY, ",".join(format(value, ".9g") for value in data["sunDirection"])))
     # Replace managed global keys only on the staged copy; leave named sections,
     # other settings and their comments untouched. Re-staging an export is stable.
     lines = []
