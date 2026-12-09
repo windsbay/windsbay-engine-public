@@ -406,3 +406,16 @@ edge; release and press again, or open a fresh ordinary process. The
 first-party reference-scene-pair can be built with alternate layouts and
 these bindings without changing either layout or extension.
 
+
+### Exporting a reviewed scene
+
+The editor can export the current in-memory scene, including intentional unsaved
+edits; exporting never saves the source. Save first if the archive should match
+the on-disk scene. The native exporter verifies the editor's saved scene revision
+before preparing the package, checks that the staged scene matches the reviewed
+object set, and checks the same saved revision again before publishing the ZIP.
+If another editor saved first, the scene file was removed/introduced, or Save is
+in progress when publishing, no archive is installed: reopen, review, and retry.
+Save and ZIP publication use the same short project lock. An arbitrary external
+program ignoring that lock is not excluded, and this is not multi-file source
+versioning; asset and runtime checks retain their existing scope.

@@ -1,5 +1,7 @@
 """Use the existing project launcher and deterministic exporter."""
 
+from contextlib import contextmanager
+from copy import copy
 import hashlib
 import json
 import os
@@ -10,7 +12,7 @@ import shutil
 import subprocess
 import tempfile
 
-from project_model import Project, ProjectError, require_plain
+from project_model import SCENE, Project, ProjectError, existing, locked_project, require_plain
 from project_export import export_project
 from scene_preflight import require_preflight, scene_preflight
 
@@ -224,7 +226,34 @@ def launch_saved_preview(project, release, launcher, parent, diagnostic=False, *
     return process, details
 
 
+def _require_export_revision(project):
+    """Check the editor's saved base, independently of its intended draft."""
+    path = project.root / SCENE
+    present = existing(path)
+    expected = project.saved_data
+    if present:
+        require_plain(path)
+    if ((expected is not None) != present
+            or (present and (path.stat().st_size != len(expected)
+                            or path.read_bytes() != expected))):
+        raise ProjectError("Scene changed on disk; reopen it and review your changes before exporting.")
+
+
+@contextmanager
+def _export_publication(project):
+    # Hold the same short lock as Save only across recheck + publish, never
+    # while building the archive. Non-cooperating writers are not locked out.
+    with locked_project(project.root):
+        _require_export_revision(project)
+        yield
+
+
 def export(project, release, launcher, destination, *, alternate_scene=None):
+    # Explicitly exporting an unsaved draft remains valid. Freeze the reviewed
+    # object sequence and never save it as a side effect of packaging.
+    project = copy(project)
+    project.objects = list(project.objects)
+    _require_export_revision(project)
     require_preflight(scene_preflight(project))
     pair = None
     checkpoint = scene_uses_pair_checkpoint(project)
@@ -241,7 +270,10 @@ def export(project, release, launcher, destination, *, alternate_scene=None):
     with tempfile.TemporaryDirectory(prefix="windsbay-export-", dir=destination.parent) as temp:
         stage = Path(temp) / "project"
         project.materialize(stage)
-        staged_checkpoint = scene_uses_pair_checkpoint(Project(stage))
+        staged = Project(stage)
+        if staged.editable != project.editable or staged.scene_data() != project.scene_data():
+            raise ProjectError("The staged scene differs from the reviewed export.")
+        staged_checkpoint = scene_uses_pair_checkpoint(staged)
         if staged_checkpoint and (pair is None or len(project.id) > 64):
             raise ProjectError("Native pair checkpoints require a paired export and a project ID of at most 64 characters.")
         if (scene_uses_authored_sun(stage) and not authored_sun) or (staged_checkpoint and not checkpoint):
@@ -251,4 +283,5 @@ def export(project, release, launcher, destination, *, alternate_scene=None):
             from scene_pair import materialize_pair
             materialize_pair(stage, pair)
         configure_native_backend(stage / "engine.ini")
-        return export_project(stage, Path(release), Path(launcher), destination, guarded=True)
+        return export_project(stage, Path(release), Path(launcher), destination, guarded=True,
+                              publication=lambda: _export_publication(project))

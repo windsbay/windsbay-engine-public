@@ -1,5 +1,6 @@
 """Export an editable WindsBay project and its Windows runtime as a runnable ZIP."""
 
+from contextlib import nullcontext
 import hashlib
 import json
 import os
@@ -144,7 +145,7 @@ def _zip_info(name: str, size: int) -> zipfile.ZipInfo:
     return info
 
 
-def export_project(project: Path, release: Path, launcher: Path, destination: Path, *, guarded=False) -> dict:
+def export_project(project: Path, release: Path, launcher: Path, destination: Path, *, guarded=False, publication=nullcontext) -> dict:
     """Write a deterministic ZIP without replacing an existing destination."""
     project, release, launcher, destination = (
         Path(os.path.abspath(path)) for path in (project, release, launcher, destination)
@@ -275,11 +276,12 @@ def export_project(project: Path, release: Path, launcher: Path, destination: Pa
             handle.flush()
             os.fsync(handle.fileno())
         digest, _ = _hash_file(pending)
-        if os.name == "nt":
-            os.rename(pending, destination)
-            pending = None
-        else:
-            os.link(pending, destination)
+        with publication():
+            if os.name == "nt":
+                os.rename(pending, destination)
+                pending = None
+            else:
+                os.link(pending, destination)
         return {"path": str(destination), "sha256": digest, "files": len(payload)}
     finally:
         if pending is not None:
