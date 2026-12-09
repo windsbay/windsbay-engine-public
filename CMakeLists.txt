@@ -10,6 +10,10 @@ option(STORM_ENABLE_STEAM "Enable Steam integration" OFF)
 option(STORM_ENABLE_SAFE_MODE "Enable additional runtime checks" OFF)
 option(WINDSBAY_RUNTIME_IDENTITY "Use WindsBay window title and user data directory" OFF)
 option(STORM_USE_CONAN_SDL "Use sdl from conan" ON)
+option(WINDSBAY_WINDOWS_PCM_AUDIO "Use the limited Windows SDL2 PCM scene-cue backend instead of FMOD" OFF)
+if (WINDSBAY_WINDOWS_PCM_AUDIO AND (NOT WIN32 OR NOT STORM_USE_CONAN_SDL))
+    message(FATAL_ERROR "WINDSBAY_WINDOWS_PCM_AUDIO needs Windows and the existing Conan SDL2 backend.")
+endif()
 if (NOT WIN32)
     option(STORM_MESA_NINE "Use Gallium Nine from Mesa for native D3D9 API" OFF)
 endif()
@@ -33,7 +37,7 @@ conan_add_remote(NAME storm
     URL https://storm.jfrog.io/artifactory/api/conan/conan-remote
     VERIFY_SSL True
 )
-normalize_booleans(STORM_ENABLE_CRASH_REPORTS STORM_ENABLE_STEAM STORM_USE_CONAN_SDL)
+normalize_booleans(STORM_ENABLE_CRASH_REPORTS STORM_ENABLE_STEAM STORM_USE_CONAN_SDL WINDSBAY_WINDOWS_PCM_AUDIO)
 conan_cmake_run(CONANFILE conanfile.py
     BASIC_SETUP CMAKE_TARGETS
     BUILD missing
@@ -43,6 +47,7 @@ conan_cmake_run(CONANFILE conanfile.py
         crash_reports=${STORM_ENABLE_CRASH_REPORTS}
         steam=${STORM_ENABLE_STEAM}
         conan_sdl=${STORM_USE_CONAN_SDL}
+        windows_pcm_audio=${WINDSBAY_WINDOWS_PCM_AUDIO}
 )
 
 ### Define library ALIASes for use without CONAN_PKG:: prefix
@@ -51,6 +56,11 @@ foreach (conan_target ${CONAN_TARGETS})
 	add_library(${unprefixed_target} ALIAS ${conan_target})
 endforeach()
 ###
+
+# Do not allow the opt-in build to reuse an old FMOD dependency cache/descriptor.
+if (WINDSBAY_WINDOWS_PCM_AUDIO AND (TARGET fmod OR NOT TARGET sdl))
+    message(FATAL_ERROR "Use a fresh Conan graph resolved with windows_pcm_audio=True and conan_sdl=True.")
+endif()
 
 ### Set up build scripts
 set(SRC_DIRS "src" CACHE STRING "File locations for public header files" FORCE)

@@ -1,4 +1,5 @@
 from conans import ConanFile, tools
+from conans.errors import ConanInvalidConfiguration
 from os import getenv
 from random import getrandbits
 from distutils.dir_util import copy_tree
@@ -12,7 +13,8 @@ class StormEngine(ConanFile):
         "watermark_file": "ANY",
         "crash_reports": [True, False],
         "steam": [True, False],
-        "conan_sdl": [True, False]
+        "conan_sdl": [True, False],
+        "windows_pcm_audio": [True, False]
     }
 
     # dependencies used in deploy binaries
@@ -27,7 +29,10 @@ class StormEngine(ConanFile):
         # historical package only for the existing non-Windows path.
         if self.settings.os != "Windows":
             self.requires("directx/9.0@storm/prebuilt")
-        self.requires("fmod/2.02.05@storm/prebuilt")
+        if self.options.windows_pcm_audio and (self.settings.os != "Windows" or not self.options.conan_sdl):
+            raise ConanInvalidConfiguration("Windows PCM audio requires Windows and Conan SDL2.")
+        if not self.options.windows_pcm_audio:
+            self.requires("fmod/2.02.05@storm/prebuilt")
         if self.settings.os == "Windows":
             # conan-center
             self.requires("7zip/19.00")
@@ -44,6 +49,7 @@ class StormEngine(ConanFile):
     generators = "cmake_multi"
 
     default_options = {
+        "windows_pcm_audio": False,
         "sentry-native:backend": "crashpad",
         "mimalloc:shared": True,
         "mimalloc:override": True
@@ -55,10 +61,11 @@ class StormEngine(ConanFile):
         self.__install_folder("/src/libs/shared_headers/include/shared", "/resource/shared")
 
         if self.settings.os == "Windows":
-            if self.settings.build_type == "Debug":
-                self.__install_lib("fmodL.dll")
-            else:
-                self.__install_lib("fmod.dll")
+            if not self.options.windows_pcm_audio:
+                if self.settings.build_type == "Debug":
+                    self.__install_lib("fmodL.dll")
+                else:
+                    self.__install_lib("fmod.dll")
 
             self.__install_bin("crashpad_handler.exe")
             if self.options.crash_reports:
