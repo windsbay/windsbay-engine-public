@@ -14,6 +14,15 @@ extern S_DEBUG * CDebug;
 
 const wchar_t *SVClass = L"Source View";
 
+// A source-only build may omit the custom debugger artwork. Keep the
+// authored cursor when it exists; otherwise use the equivalent OS cue.
+static HCURSOR SourceDragCursor(HINSTANCE module, bool canDrop)
+{
+    const auto cursor = LoadCursor(module, canDrop ? MAKEINTRESOURCE(IDC_DRAGPOINTER)
+                                                   : MAKEINTRESOURCE(IDC_DRAGNODROP));
+    return cursor ? cursor : LoadCursor(nullptr, canDrop ? IDC_ARROW : IDC_NO);
+}
+
 extern int FONT_HEIGHT;
 bool SelectionInProgress = false;
 
@@ -179,9 +188,7 @@ LRESULT CALLBACK SourceViewWndProc(HWND hwnd, UINT iMsg, WPARAM wParam, LPARAM l
                 GetCursorPos(&pnt);
 
                 auto bPointerInWatchWindow = WindowFromPoint(pnt) == CDebug->WatcherList->GetWindowHandle();
-                SetCursor(LoadCursor(CDebug->SourceView->hInst, (bPointerInWatchWindow)
-                                                                   ? MAKEINTRESOURCE(IDC_DRAGPOINTER)
-                                                                   : MAKEINTRESOURCE(IDC_DRAGNODROP)));
+                SetCursor(SourceDragCursor(CDebug->SourceView->hInst, bPointerInWatchWindow));
 
                 if (bPointerInWatchWindow)
                 {
@@ -283,7 +290,7 @@ LRESULT CALLBACK SourceViewWndProc(HWND hwnd, UINT iMsg, WPARAM wParam, LPARAM l
                     SetCapture(CDebug->SourceView->hOwn);
                     SetFocus(CDebug->SourceView->hOwn);
                     CDebug->SourceView->bDrag = true;
-                    SetCursor(LoadCursor(CDebug->SourceView->hInst, MAKEINTRESOURCE(IDC_DRAGNODROP)));
+                    SetCursor(SourceDragCursor(CDebug->SourceView->hInst, false));
                     break;
                 }
             }
