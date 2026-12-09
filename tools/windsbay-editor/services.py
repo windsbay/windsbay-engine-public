@@ -189,13 +189,20 @@ def launch_saved_preview(project, release, launcher, parent, diagnostic=False, *
     return process, details
 
 
-def export(project, release, launcher, destination):
+def export(project, release, launcher, destination, *, alternate_scene=None):
     require_preflight(scene_preflight(project))
+    pair = None
+    if alternate_scene is not None:
+        from scene_pair import read_alternate
+        pair = read_alternate(project, alternate_scene)
     require_native_runtime(Path(release) / "engine.exe")
     destination = outside(project, destination)
     require_plain(destination.parent, directory=True)
     with tempfile.TemporaryDirectory(prefix="windsbay-export-", dir=destination.parent) as temp:
         stage = Path(temp) / "project"
         project.materialize(stage)
+        if pair is not None:
+            from scene_pair import materialize_pair
+            materialize_pair(stage, pair)
         configure_native_backend(stage / "engine.ini")
         return export_project(stage, Path(release), Path(launcher), destination, guarded=True)

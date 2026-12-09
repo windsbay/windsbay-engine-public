@@ -335,6 +335,8 @@ def main(argv=None):
     bundle = sub.add_parser("build", aliases=["export"], help="собрать запускаемый ZIP")
     bundle.add_argument("project", type=Path)
     bundle.add_argument("archive", type=Path)
+    bundle.add_argument("--alternate-scene", type=Path,
+                        help="include one compatible static scene-v1 snapshot alongside the primary scene")
     check = sub.add_parser("check-scene", help="Проверить ресурсы без экспорта")
     check.add_argument("project", type=Path)
     uses = sub.add_parser("uses-resource", help="показать объекты, использующие ресурс сцены")
@@ -670,7 +672,8 @@ def main(argv=None):
                 if options.diagnostic and not result["exitCode"]:
                     result["renderer"] = require_native_frame(result["ProfileDirectory"], options.adapter)
             else:
-                result = export(project, options.release, options.launcher, options.archive)
+                result = export(project, options.release, options.launcher, options.archive,
+                                alternate_scene=options.alternate_scene)
         print(json.dumps(result, ensure_ascii=False, indent=2))
         return int(result.get("exitCode", 0) != 0)
     except (OSError, ValueError, subprocess.SubprocessError) as error:
