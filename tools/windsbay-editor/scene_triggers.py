@@ -73,7 +73,7 @@ def configure_trigger(project, row, replace_existing=False):
         from scene_actions import read_scene_actions
         read_scene_actions(project.root,ordered,project.objects)
         from scene_audio import read_scene_audio
-        read_scene_audio(project.root,ordered)
+        read_scene_audio(project.root,ordered,project.objects)
         from scene_clip_transitions import resolve_transitions
         resolve_transitions(project.root,project.objects,zones=ordered)
         content = json_bytes(dict(triggerSchemaVersion=1,zones=ordered))

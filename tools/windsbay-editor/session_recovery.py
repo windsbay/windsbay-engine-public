@@ -188,7 +188,7 @@ def _write_detached(project, stage):
 
     _, bindings, _ = build_bindings(project.root, project.objects)
     triggered = read_scene_triggers(project.root)
-    paths = project.required | bindings | audio_dependencies(read_scene_audio(project.root, triggered))
+    paths = project.required | bindings | audio_dependencies(read_scene_audio(project.root, triggered, project.objects))
     paths.update(f"resource/models/{item.model}.gm" for item in project.objects)
     sidecars = {ACTION_PATH,AUDIO_PATH,CAMERA_PATH,TRANSITION_PATH,LIGHTING_PATH,
                 OBSERVER_PATH,TRIGGER_PATH,NPC_ACTION_PATH}

@@ -1,21 +1,24 @@
-"""Optional authored one-shot WAV audio on existing native scene trigger edges."""
+"""Optional one-shot WAV audio on native trigger edges and named animation events."""
 import re
 import struct
 import wave
 
 from project_model import (
-    ProjectError, check_version, exact_fields, existing, json_bytes, locked_project,
+    BASENAME, ProjectError, check_version, exact_fields, existing, json_bytes, locked_project,
     read_json, replace_bytes, require_plain,
 )
 from scene_triggers import read_scene_triggers
 
 AUDIO_PATH = "resource/triggers/windsbay.audio.json"
 MAX_CUES = 16
+_EVENT = re.compile(r"[a-z][a-z0-9_-]{0,47}")
 _FILE = re.compile(r"resource/sounds/([a-z][a-z0-9_-]{0,47}\.wav)")
 
 
 def cue_key(row):
-    return row["trigger"], row["phase"]
+    if "object" in row or "event" in row:
+        return "clip", row.get("object"), row.get("event")
+    return "edge", row.get("trigger"), row.get("phase")
 
 
 def validate_wav(root, relative):
@@ -46,15 +49,48 @@ def validate_wav(root, relative):
         raise ProjectError(f"Invalid scene WAV {relative}: {error}") from error
 
 
-def parse_cue(root, row, modes, checked):
+def _event_resolver(root, zones, objects, transitions=None, describe=None):
+    # Build only when a clip cue is present; old edge-only authoring never
+    # requires a clip reader and keeps the original descriptor/code shape.
+    from scene_bindings import descriptors
+    from scene_clip_transitions import resolve_transitions
+
+    indexed = {obj.id: obj for obj in objects}
+    cache = {}
+    describe = describe or (lambda item: descriptors(root, item))
+
+    def event_exists(object_id, event):
+        nonlocal transitions
+        item = indexed.get(object_id)
+        if item is None or not item.clip:
+            return False
+        if object_id not in cache:
+            if transitions is None:
+                transitions = resolve_transitions(root, objects, zones=zones, describe=describe)
+            states = [item]
+            if object_id in transitions:
+                states.append(transitions[object_id][1])
+            cache[object_id] = {cue for state in states for _, cue in describe(state)[3]}
+        return event in cache[object_id]
+    return event_exists
+
+
+def parse_cue(root, row, modes, checked, event_exists):
     if not isinstance(row, dict):
         raise ProjectError("A scene audio cue must be an object.")
-    exact_fields(row, {"trigger", "phase", "wav", "gain"}, AUDIO_PATH)
-    key, phase, wav, gain = (row[k] for k in ("trigger", "phase", "wav", "gain"))
-    if not isinstance(key, str) or key not in modes:
-        raise ProjectError("Scene audio references an unknown trigger.")
-    if phase not in ("enter", "exit") or (phase == "exit" and modes[key] == "once"):
-        raise ProjectError("Scene audio uses enter/exit; once triggers do not emit exit.")
+    category, key, match = cue_key(row)
+    if category == "clip":
+        exact_fields(row, {"object", "event", "wav", "gain"}, AUDIO_PATH)
+        if (not isinstance(key, str) or not BASENAME.fullmatch(key) or not isinstance(match, str)
+                or not _EVENT.fullmatch(match) or not event_exists(key, match)):
+            raise ProjectError("Clip audio requires an existing bound object and authored event in its reachable clips.")
+    else:
+        exact_fields(row, {"trigger", "phase", "wav", "gain"}, AUDIO_PATH)
+        if not isinstance(key, str) or key not in modes:
+            raise ProjectError("Scene audio references an unknown trigger.")
+        if match not in ("enter", "exit") or (match == "exit" and modes[key] == "once"):
+            raise ProjectError("Scene audio uses enter/exit; once triggers do not emit exit.")
+    wav, gain = row["wav"], row["gain"]
     if type(gain) not in (int, float) or not 0 < gain <= 1:
         raise ProjectError("Audio gain must be greater than 0 and at most 1.")
     if not isinstance(wav, str) or wav not in checked:
@@ -63,7 +99,7 @@ def parse_cue(root, row, modes, checked):
     return {**row, "gain": float(gain)}
 
 
-def read_scene_audio(root, zones):
+def _document(root):
     path = root / AUDIO_PATH
     if not existing(path.parent):
         return ()
@@ -77,59 +113,57 @@ def read_scene_audio(root, zones):
     cues = document["cues"]
     if not isinstance(cues, list) or len(cues) > MAX_CUES:
         raise ProjectError(f"At most {MAX_CUES} scene audio cues are supported.")
+    return cues
+
+
+def _validated(root, entries, zones, objects, transitions=None, describe=None):
     modes = {zone["id"]: zone["mode"] for zone in zones}
     checked = set()
-    result = tuple(sorted((parse_cue(root, cue, modes, checked) for cue in cues), key=cue_key))
+    event_exists = _event_resolver(root, zones, objects, transitions, describe)
+    result = tuple(sorted((parse_cue(root, row, modes, checked, event_exists) for row in entries), key=cue_key))
     if len({cue_key(cue) for cue in result}) != len(result):
-        raise ProjectError("A trigger edge may have only one audio cue.")
+        raise ProjectError("An object event or trigger edge may have only one matching audio cue.")
     return result
 
 
-def configure_audio(project, trigger, phase, *, wav=None, gain=None, replace_existing=False, remove=False):
+def read_scene_audio(root, zones, objects=(), *, transitions=None, describe=None):
+    return _validated(root, _document(root), zones, objects, transitions, describe)
+
+
+def configure_audio(project, target, match, *, wav=None, gain=None, replace_existing=False, remove=False, clip=False):
     project.require_editable()
     root = project.root
     path = root / AUDIO_PATH
+    category = "clip" if clip else "edge"
+    key = category, target, match
     with locked_project(root):
-        modes = {zone["id"]: zone["mode"] for zone in read_scene_triggers(root)}
+        saved = type(project)(root)
+        zones = read_scene_triggers(root)
         existing_file = existing(path)
-        # A remove operation is also the repair path for an invalid or deleted
-        # WAV. Validate every surviving cue, but do not read the removed PCM.
-        if remove and existing_file:
-            data, _ = read_json(path)
-            check_version(data, "audioSchemaVersion")
-            exact_fields(data, {"audioSchemaVersion", "cues"}, AUDIO_PATH)
-            entries = data["cues"]
-            if not isinstance(entries, list) or len(entries) > MAX_CUES:
-                raise ProjectError(f"At most {MAX_CUES} scene audio cues are supported.")
-            matched = [row for row in entries if isinstance(row,dict) and cue_key_safe(row) == (trigger,phase)]
-            if len(matched) != 1:
-                raise ProjectError("Expected exactly one matching authored audio cue to remove.")
-            checked = set()
-            cues = {cue_key(row):row for row in
-                    (parse_cue(root,item,modes,checked) for item in entries if item is not matched[0])}
-            if len(cues) != len(entries) - 1:
-                raise ProjectError("Surviving trigger audio cues must have unique edges.")
-        else:
-            cues = {cue_key(row):row for row in read_scene_audio(root,read_scene_triggers(root))}
-            key = (trigger,phase)
-            if remove:
-                raise ProjectError("No matching scene audio cue to remove.")
-            if (key in cues) != replace_existing:
-                raise ProjectError("Audio cue already exists; use --replace-existing." if key in cues else "No cue to replace on this edge.")
-            cues[key] = parse_cue(root,dict(trigger=trigger,phase=phase,wav=wav,gain=gain),modes,set())
-        if len(cues) > MAX_CUES:
+        # Removal also repairs an invalid/deleted source WAV or event:
+        # only validate the rows that survive the requested deletion.
+        entries = _document(root)
+        matched = [row for row in entries if isinstance(row, dict) and cue_key(row) == key]
+        if len(matched) > 1:
+            raise ProjectError("Expected exactly one matching authored audio cue.")
+        if remove and not matched:
+            raise ProjectError("No matching scene audio cue to remove.")
+        if not remove and bool(matched) != replace_existing:
+            raise ProjectError("Audio cue already exists; use --replace-existing." if matched else "No matching cue to replace.")
+        kept = [row for row in entries if not matched or row is not matched[0]]
+        if not remove:
+            row = dict(object=target, event=match) if clip else dict(trigger=target, phase=match)
+            kept.append(dict(row, wav=wav, gain=gain))
+        if len(kept) > MAX_CUES:
             raise ProjectError(f"At most {MAX_CUES} scene audio cues are supported.")
+        cues = _validated(root, kept, zones, saved.objects)
         require_plain(root / "resource", directory=True)
         path.parent.mkdir(exist_ok=True)
-        require_plain(path.parent,directory=True)
-        content = json_bytes(dict(audioSchemaVersion=1,cues=[cues[k] for k in sorted(cues)]))
+        require_plain(path.parent, directory=True)
+        content = json_bytes(dict(audioSchemaVersion=1, cues=list(cues)))
         if not existing_file or path.read_bytes() != content:
-            replace_bytes(path,content,exclusive=not existing_file)
-    return {"resource":AUDIO_PATH,"cues":list(cues[k] for k in sorted(cues))}
-
-
-def cue_key_safe(row):
-    return row.get("trigger"), row.get("phase")
+            replace_bytes(path, content, exclusive=not existing_file)
+    return {"resource": AUDIO_PATH, "cues": list(cues)}
 
 
 def audio_dependencies(cues):
@@ -142,9 +176,13 @@ def audio_script_calls(cues):
         # A path separator bypasses the legacy alias lookup (which can map
         # arbitrary filenames). Dot stays inside the validated sounds root.
         filename = "." + chr(92) + row["wav"].split("/")[-1]
-        lines.append(f'    WBEditorAddAudioCue("{row["trigger"]}", "{row["phase"]}", "{filename}", {row["gain"]:.8f});')
-    if cues:
+        category, target, match = cue_key(row)
+        add = "WBEditorAddClipAudioCue" if category == "clip" else "WBEditorAddAudioCue"
+        lines.append(f'    {add}("{target}", "{match}", "{filename}", {row["gain"]:.8f});')
+    if any(cue_key(row)[0] == "edge" for row in cues):
         lines.append('    SetEventHandler("WindsBayEditorTrigger", "WBEditorReadAudioEdge", 0);')
+    if any(cue_key(row)[0] == "clip" for row in cues):
+        lines.append('    SetEventHandler("WindsBayEditorClipEvent", "WBEditorReadAudioClipEvent", 0);')
     return lines
 
 
@@ -232,3 +270,54 @@ void WBEditorReadAudioEdge()
     }
 }
 """
+
+# Inject these additions only when the project chooses a clip-event cue. Edge-only
+# projects retain the originally authored native script byte for byte.
+_CLIP_AUDIO_RUNTIME = """
+void WBEditorAddClipAudioCue(string objectId, string eventId, string file, float gain)
+{
+    int slot;
+    slot = wbSceneAudioCount;
+    if (slot >= 16) return;
+    WBEditorAddAudioCue(objectId, eventId, file, gain);
+    wbSceneAudioIsClip[slot] = 1;
+}
+
+void WBEditorReadAudioClipEvent()
+{
+    string objectId;
+    string eventId;
+    int frame;
+    int slot;
+    objectId = GetEventData();
+    eventId = GetEventData();
+    frame = GetEventData();
+    for (slot = 0; slot < wbSceneAudioCount; slot++)
+    {
+        if (wbSceneAudioIsClip[slot] != 0 && wbSceneAudioZone[slot] == objectId && wbSceneAudioPhase[slot] == eventId)
+        {
+            WBEditorPlayAudioSlot(slot, " clip=" + objectId + " event=" + eventId + " frame=" + frame);
+            return;
+        }
+    }
+}
+"""
+
+
+def compile_audio_runtime(cues):
+    if not any(cue_key(row)[0] == "clip" for row in cues):
+        return AUDIO_RUNTIME
+    old_reader = AUDIO_RUNTIME.index("void WBEditorReadAudioEdge")
+    old_play = AUDIO_RUNTIME.index("            if (wbSceneSoundReady", old_reader)
+    old_trace = AUDIO_RUNTIME.index('            Trace("WB_EDITOR_AUDIO_PLAY', old_play)
+    play = "\n".join(line[8:] for line in AUDIO_RUNTIME[old_play:old_trace].splitlines())
+    play = play.replace(' + zone);', ' + detail);').replace('UNAVAILABLE zone=', 'UNAVAILABLE')
+    helper = ("void WBEditorPlayAudioSlot(int slot, string detail)\n{\n    int voice;\n" + play +
+              '\n    Trace("WB_EDITOR_AUDIO_PLAY" + detail + " file=" + wbSceneAudioWav[slot] +\n'
+              '        " gain=" + wbSceneAudioGain[slot] + " voice=" + voice);\n}\n\n')
+    edge = AUDIO_RUNTIME[old_reader:old_play].replace("    int voice;\n", "").replace(
+        "if (wbSceneAudioZone[slot]", "if (wbSceneAudioIsClip[slot] == 0 && wbSceneAudioZone[slot]")
+    edge += '            WBEditorPlayAudioSlot(slot, " zone=" + zone + " phase=" + phase);\n            return;\n        }\n    }\n}\n'
+    base = AUDIO_RUNTIME[:old_reader].replace("int wbSceneAudioCount;", "int wbSceneAudioCount;\nint wbSceneAudioIsClip[16];")
+    base = base.replace("    wbSceneAudioZone[slot] = zone;", "    wbSceneAudioIsClip[slot] = 0;\n    wbSceneAudioZone[slot] = zone;")
+    return base + helper + edge + _CLIP_AUDIO_RUNTIME

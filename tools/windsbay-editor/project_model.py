@@ -769,7 +769,7 @@ class Project:
 
     def object_script(self, bindings=None, aliases=None, triggers=None, actions=None, *, describe=None, staged_root=None):
         from scene_actions import compile_scene_action_runtime, read_scene_actions, scene_action_calls
-        from scene_audio import AUDIO_RUNTIME, audio_script_calls, read_scene_audio
+        from scene_audio import compile_audio_runtime, audio_script_calls, read_scene_audio
         from scene_clip_transitions import read_rows as animation_transition_rows
         from npc_scene_actions import read_npc_actions
         from scene_triggers import TRIGGER_RUNTIME, read_scene_triggers, read_trigger_observer, trigger_script_calls
@@ -787,7 +787,7 @@ class Project:
             actions = read_scene_actions(self.root,triggers,self.objects)
         native_root = staged_root or self.root
         npc_actions = read_npc_actions(native_root, self.objects, describe)
-        audio_cues = read_scene_audio(native_root, triggers)
+        audio_cues = read_scene_audio(native_root, triggers, self.objects, describe=describe)
         _, _, observer_index = read_trigger_observer(native_root, self.objects, describe)
         calls = list(trigger_script_calls(triggers, observer_index))
         helper = ['#include "scene_bindings.c"', ""] if bound_calls else []
@@ -808,7 +808,7 @@ class Project:
             calls.extend(bound_calls.get(item.id, ()))
         calls.extend(scene_action_calls(actions, self.objects, npc_actions))
         if audio_cues:
-            helper.append(AUDIO_RUNTIME)
+            helper.append(compile_audio_runtime(audio_cues))
             calls.extend(audio_script_calls(audio_cues))
         if animation_transition_rows(native_root):
             calls.append('    SetEventHandler("WindsBayEditorTrigger", "WBEditorReadClipTransition", 0);')
@@ -888,7 +888,7 @@ class Project:
             (program / "editor_extension.c").write_text(extension_code, encoding="ascii", newline="\n")
             models = {item.model for item in self.objects} | set(aliases.values())
             required = self.required | bindings[1] | {f"resource/models/{name}.gm" for name in models}
-            required |= audio_dependencies(read_scene_audio(destination, triggers))
+            required |= audio_dependencies(read_scene_audio(destination, triggers, self.objects, transitions=transitions, describe=describe))
             # Derive texture closure from the staged GM files, including declared script
             # models, clip frames and generated aliases; a ZIP alone cannot prove these links.
             for relative in sorted(required):

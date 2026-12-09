@@ -266,6 +266,15 @@ def main(argv=None):
             audio.add_argument("--wav", required=True)
             audio.add_argument("--gain", type=float, default=0.5)
             audio.add_argument("--replace-existing", action="store_true")
+    for clip_audio_command in ("configure-clip-audio", "remove-clip-audio"):
+        clip_audio = sub.add_parser(clip_audio_command, help="Manage one-shot PCM WAV on a named baked clip event")
+        clip_audio.add_argument("project", type=Path)
+        clip_audio.add_argument("object")
+        clip_audio.add_argument("event")
+        if clip_audio_command == "configure-clip-audio":
+            clip_audio.add_argument("--wav", required=True)
+            clip_audio.add_argument("--gain", type=float, default=0.5)
+            clip_audio.add_argument("--replace-existing", action="store_true")
     for animation_command in ("configure-clip-transition", "remove-clip-transition", "list-clip-transitions"):
         anim = sub.add_parser(animation_command, help="Manage native two-state baked clip transitions")
         anim.add_argument("project", type=Path)
@@ -611,11 +620,18 @@ def main(argv=None):
                 from scene_audio import configure_audio, read_scene_audio
                 from scene_triggers import read_scene_triggers
                 if command == "list-scene-audio":
-                    result = {"cues": read_scene_audio(project.root, read_scene_triggers(project.root))}
+                    result = {"cues": read_scene_audio(project.root, read_scene_triggers(project.root), project.objects)}
                 elif command == "remove-scene-audio":
                     result = configure_audio(project, options.trigger, options.phase, remove=True)
                 else:
                     result = configure_audio(project, options.trigger, options.phase, wav=options.wav,
+                                             gain=options.gain, replace_existing=options.replace_existing)
+            elif command in {"configure-clip-audio", "remove-clip-audio"}:
+                from scene_audio import configure_audio
+                if command == "remove-clip-audio":
+                    result = configure_audio(project, options.object, options.event, clip=True, remove=True)
+                else:
+                    result = configure_audio(project, options.object, options.event, clip=True, wav=options.wav,
                                              gain=options.gain, replace_existing=options.replace_existing)
             elif command in {"configure-clip-transition", "remove-clip-transition", "list-clip-transitions"}:
                 from scene_clip_transitions import configure_transition, read_rows, resolve_transitions

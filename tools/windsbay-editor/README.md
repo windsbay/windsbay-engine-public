@@ -458,3 +458,18 @@ This is masked color/camera-depth only: to avoid false solid shadows, masks do
 not cast into the directional shadow or contact depth passes. There is no
 translucent blending, transparent sorting, new collision shape or general FX
 interpreter. For source-only usage see `reference-alpha-mask/README.md`.
+
+### Native audio on a baked animation event
+
+Use \`configure-clip-audio PROJECT OBJECT EVENT --wav resource/sounds/cog-lock.wav --gain 0.4\`
+and \`remove-clip-audio PROJECT OBJECT EVENT\`. The named event must be authored
+on the exact object's default clip or its reachable authored alternate. One PCM
+WAV per (object, event) is allowed within the existing combined 16-cue scene cap.
+Re-entry to the same event restarts its one-shot slot. A different object with
+the same event does not borrow that cue. Use \`list-scene-audio\` to see both
+kinds. The old trigger-edge commands and edge-only generated scripts are
+unchanged. Removing an alternate that is still the only producer of an
+authored cue is refused. Unload releases the entire scene's audio but leaves
+independent voices alone; changing clip state is not a stop command.
+Older editor versions reject the new kind rather than dropping it silently.
+See \`reference-clip-audio/README.md\` for the original first-party example.

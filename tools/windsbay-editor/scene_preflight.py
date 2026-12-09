@@ -105,7 +105,7 @@ def scene_preflight(project):
             issue(None, TRIGGER_PATH, str(error))
         else:
             try:
-                read_scene_audio(project.root, triggers)
+                read_scene_audio(project.root, triggers, project.objects)
             except (OSError, ValueError, KeyError, TypeError) as error:
                 issue(None, AUDIO_PATH, str(error))
             try:

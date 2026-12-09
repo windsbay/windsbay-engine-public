@@ -90,6 +90,10 @@ def configure_transition(project, object_id, trigger=None, alternate=None, *, re
         resolved=resolve_transitions(root,saved.objects,rows=ordered)
         # Reuse existing native combined pose and cue budgets on both states.
         build_bindings(root,saved.objects,transitions=resolved)
+        from scene_audio import read_scene_audio
+        from scene_triggers import read_scene_triggers
+        # Reject removing/replacing the final reachable producer for a cue.
+        read_scene_audio(root,read_scene_triggers(root),saved.objects,transitions=resolved)
         require_plain(root/"resource",directory=True)
         target.parent.mkdir(exist_ok=True)
         require_plain(target.parent,directory=True)
