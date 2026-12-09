@@ -489,3 +489,20 @@ edges and once volumes are unchanged; their geometry can overlap because their
 input streams remain separate. Existing automatic clip transitions and
 flag-prerequisite policies still require dedicated \`edges\` zones, not use-toggle
 zones. See \`reference-use-zone/README.md\`.
+
+### Restore a guarded Windows export
+
+Use the independent SHA-256 supplied with the artifact:
+    python -B editor.py verify-export scene.zip --sha256 HASH
+    python -B editor.py restore-export scene.zip D:/review/NewScene --sha256 HASH
+
+The restore command reuses the verifier and reads the exact pinned archive
+under a local Windows reader lock. It streams all verified members into a
+private sibling directory, checks what was written and replaces nothing.
+Only a completely staged folder becomes the named destination. Use a new
+folder on a local fixed drive and choose a separate isolated InstanceDirectory
+if subsequently launching with Start WindsBay Project.ps1. Restore itself
+never launches the result or merges with any installed project/profile.
+It supports the existing guarded Windows export policies only, without
+qualifying any extra runtime. Older unguarded archives are still eligible for
+the existing standalone verification, not this restore command.

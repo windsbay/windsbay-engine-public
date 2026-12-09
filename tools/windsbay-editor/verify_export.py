@@ -73,11 +73,11 @@ def _members(archive):
             raise ValueError(f"Missing export parent directory: {parent}")
     if not _REQUIRED <= set(files):
         raise ValueError("Missing export files: " + ", ".join(sorted(_REQUIRED - set(files))[:8]))
-    return files
+    return files, directories
 
 
-def _verify_payload(archive):
-    infos = _members(archive)
+def _verify_payload(archive, *, for_restore=False):
+    infos, directories = _members(archive)
     with archive.open(infos[_LAUNCHER_NAME]) as launcher:
         markers = launcher.read(512).splitlines()
         guarded = _GUARD_MARKER in markers
@@ -127,13 +127,21 @@ def _verify_payload(archive):
         lines.append(f"{record['sha256']}  {name}\n")
         size += info.file_size
     lines.append(f"{hashlib.sha256(blob).hexdigest()}  {_METADATA}\n")
-    if _metadata(archive, infos, _SUMS) != "".join(lines).encode("utf-8"):
+    sums = _metadata(archive, infos, _SUMS)
+    if sums != "".join(lines).encode("utf-8"):
         raise ValueError("SHA256SUMS.txt differs from the verified manifest")
     project = _metadata(archive, infos, _PROJECT_MANIFEST)
     # Share the exporter checks for entry scripts and declared portable dependencies.
     _validate_project(project, {name: Path(name) for name in payload})
-    return {"project": json.loads(project.decode("utf-8-sig"))["id"], "files": len(payload),
-            "payloadBytes": size}
+    result = {"project": json.loads(project.decode("utf-8-sig"))["id"], "files": len(payload),
+              "payloadBytes": size}
+    if for_restore:
+        # Metadata is part of the restored image too. Freeze those two digests
+        # along with the already verified manifest; don't reread a second policy.
+        records = {**payload, **{name: {"size": len(data), "sha256": hashlib.sha256(data).hexdigest()}
+                                for name, data in ((_METADATA, blob), (_SUMS, sums))}}
+        return result, guarded, infos, directories, records
+    return result
 
 
 def _identity(info):

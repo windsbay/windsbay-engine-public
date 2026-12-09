@@ -375,6 +375,10 @@ def main(argv=None):
     verify_bundle = sub.add_parser("verify-export", help="проверить ZIP экспорта без распаковки и запуска")
     verify_bundle.add_argument("archive", type=Path)
     verify_bundle.add_argument("--sha256", help="ожидаемый SHA-256 архива из независимого источника")
+    restore_bundle = sub.add_parser("restore-export", help="Restore a SHA-pinned guarded export into a new Windows directory")
+    restore_bundle.add_argument("archive", type=Path)
+    restore_bundle.add_argument("destination", type=Path)
+    restore_bundle.add_argument("--sha256", required=True, help="Independently supplied SHA-256 of the entire archive")
     sub.add_parser("runtime-info", help="проверить комплект D3D11 без запуска")
     options = parser.parse_args(argv)
     try:
@@ -390,6 +394,9 @@ def main(argv=None):
         if command == "verify-export":
             from verify_export import verify_export
             result = verify_export(options.archive, options.sha256)
+        elif command == "restore-export":
+            from restore_export import restore_export
+            result = restore_export(options.archive, options.destination, options.sha256)
         elif command == "verify-group-kit":
             from group_package import verify_group_kit
             result = verify_group_kit(options.archive, options.sha256)
