@@ -238,6 +238,12 @@ def validate_array_parameters(count, step, remaining):
         raise ProjectError("Шаг по одной из осей должен быть не меньше 0,000001 по модулю.")
 
 
+@dataclass(frozen=True)
+class _LightingHistoryEdit:
+    before: bytes | None
+    after: bytes
+
+
 class Project:
     def __init__(self, path):
         path = Path(path).absolute()
@@ -690,19 +696,38 @@ class Project:
         self.objects = objects
         self.redo_stack.clear()
 
+    def record_lighting_edit(self, before, after):
+        # The lighting authoring command calls this only after a real write.
+        # Keeping an exact byte pair retains deliberately formatted sidecars.
+        if before != after:
+            self.history.append(_LightingHistoryEdit(before, after))
+            self.redo_stack.clear()
+
+    def history_changes_lighting(self, *, redo=False):
+        entries = self.redo_stack if redo else self.history
+        return bool(entries and isinstance(entries[-1], _LightingHistoryEdit))
+
+    def _step_history(self, source, destination, *, redo):
+        if not source:
+            return False
+        entry = source[-1]
+        if isinstance(entry, _LightingHistoryEdit):
+            from scene_lighting import restore_lighting_edit
+            expected, target = (entry.before, entry.after) if redo else (entry.after, entry.before)
+            # Do not consume the history entry on a stale/failed disk write.
+            restore_lighting_edit(self, expected, target)
+            destination.append(entry)
+        else:
+            destination.append(self.objects)
+            self.objects = entry
+        source.pop()
+        return True
+
     def undo(self):
-        if self.history:
-            self.redo_stack.append(self.objects)
-            self.objects = self.history.pop()
-            return True
-        return False
+        return self._step_history(self.history, self.redo_stack, redo=False)
 
     def redo(self):
-        if self.redo_stack:
-            self.history.append(self.objects)
-            self.objects = self.redo_stack.pop()
-            return True
-        return False
+        return self._step_history(self.redo_stack, self.history, redo=True)
 
     @property
     def can_undo(self):

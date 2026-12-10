@@ -305,6 +305,15 @@ introduced.
 
 ### Native environment lighting
 
+Desktop Light → Apply writes the existing lighting sidecar immediately and
+adds one operation to scene Undo/Redo in the order it occurred. Undo restores
+the exact previous bytes (or the default engine.ini path if no lighting
+sidecar existed); redo reapplies the reviewed bytes. An unchanged apply does
+not add history. If another editor changed the saved settings, reload before
+undoing or applying the old dialog. Compatible profile changes retain authored
+sun/point-light parameters. Undo/Redo history stays in the current editor
+session; reopen and build use the lighting revision saved on disk.
+
 Open the scene's lighting dialog or run:
     python editor.py configure-lighting PROJECT dusk --sun-shadows --contact-shadows --harbor-water --harbor-shore
     python editor.py show-lighting PROJECT

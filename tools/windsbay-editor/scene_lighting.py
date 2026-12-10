@@ -7,6 +7,7 @@ from project_model import (
 )
 
 LIGHTING_PATH = "resource/environment/windsbay.lighting.json"
+_UNPINNED = object()
 PROFILES = ("legacy", "day", "dusk", "day-low", "overcast", "coastal-day")
 SUN_KEY = "d3d11_sun_direction"
 POINT_KEY = "d3d11_point_light"
@@ -63,18 +64,57 @@ def validated_lighting(data):
     return data
 
 
-def read_lighting(root):
+def _lighting_path(root):
     path = root / LIGHTING_PATH
+    require_plain(root / "resource", directory=True)
     if existing(path.parent):
-        require_plain(root / "resource", directory=True)
         require_plain(path.parent, directory=True)
+    if existing(path):
+        require_plain(path)
+    return path
+
+
+def read_lighting_snapshot(root):
+    path = _lighting_path(root)
     if not existing(path):
-        return None
-    data, _ = read_json(path)
-    return validated_lighting(data)
+        return None, None
+    data, raw = read_json(path)
+    return validated_lighting(data), raw
 
 
-def configure_lighting(project, profile, *, sun_direction=None, point_light=None, **features):
+def read_lighting(root):
+    return read_lighting_snapshot(root)[0]
+
+
+def _lighting_bytes(path):
+    if existing(path):
+        require_plain(path)
+        # Match the existing sidecar parser's bounded input.
+        with path.open("rb") as stream:
+            raw = stream.read(1024 * 1024 + 1)
+        if len(raw) > 1024 * 1024:
+            raise ProjectError("Lighting settings are too large.")
+        return raw
+    return None
+
+
+def restore_lighting_edit(project, expected, target):
+    project.require_editable()
+    with locked_project(project.root):
+        path = _lighting_path(project.root)
+        if _lighting_bytes(path) != expected:
+            raise ProjectError("Lighting settings changed on disk; reload the project before retrying.")
+        if target is None:
+            # First stamped revision was the editor's own newly created file.
+            path.unlink()
+        else:
+            path.parent.mkdir(exist_ok=True)
+            require_plain(path.parent, directory=True)
+            replace_bytes(path, target, exclusive=expected is None)
+
+
+def configure_lighting(project, profile, *, sun_direction=None, point_light=None,
+                       expected_bytes=_UNPINNED, record_history=False, **features):
     project.require_editable()
     data = dict(lightingSchemaVersion=1, profile=profile, **features)
     if sun_direction is not None:
@@ -85,17 +125,22 @@ def configure_lighting(project, profile, *, sun_direction=None, point_light=None
         data["pointLight"] = dict(position=list(point_light[:3]), radius=point_light[3],
                                   linearRgb=list(point_light[4:7]), intensity=point_light[7])
     data = validated_lighting(data)
-    target = project.root / LIGHTING_PATH
+    content = json_bytes(data)
     with locked_project(project.root):
-        require_plain(project.root / "resource", directory=True)
-        target.parent.mkdir(exist_ok=True)
-        require_plain(target.parent, directory=True)
-        had = existing(target)
-        if had:
-            require_plain(target)
-        content = json_bytes(data)
-        if not had or target.read_bytes() != content:
-            replace_bytes(target, content, exclusive=not had)
+        target = _lighting_path(project.root)
+        before = _lighting_bytes(target)
+        if expected_bytes is not _UNPINNED and before != expected_bytes:
+            raise ProjectError("Lighting settings changed on disk; reload the project before retrying.")
+        if before != content:
+            # Applying the same validated settings must not rewrite arbitrary
+            # formatting, consume another Undo entry, or disturb a redo branch.
+            if before is not None and record_history and read_lighting(project.root) == data:
+                return data
+            target.parent.mkdir(exist_ok=True)
+            require_plain(target.parent, directory=True)
+            replace_bytes(target, content, exclusive=before is None)
+            if record_history:
+                project.record_lighting_edit(before, content)
     return data
 
 

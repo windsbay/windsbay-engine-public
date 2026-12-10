@@ -1114,15 +1114,34 @@ class EditorWindow:
             viewport.camera = prior
             raise
 
+    def apply_scene_lighting(self, project, profile, current, expected_bytes, features):
+        from scene_lighting import FEATURES, configure_lighting
+        if self.project is not project:
+            raise ProjectError("The lighting dialog belongs to a different project.")
+        if self.runtime_viewport.busy:
+            raise ProjectError("D3D11: wait for the current capture before changing lighting.")
+        advanced = {}
+        if current is not None and ("sunDirection" in current or "pointLight" in current):
+            if profile == "legacy" or any(features[key] for key in FEATURES):
+                raise ProjectError("Remove authored sun/point light explicitly before choosing an incompatible profile.")
+            if "sunDirection" in current:
+                advanced["sun_direction"] = current["sunDirection"]
+            if "pointLight" in current:
+                point = current["pointLight"]
+                advanced["point_light"] = [*point["position"], point["radius"],
+                                           *point["linearRgb"], point["intensity"]]
+        return configure_lighting(project, profile, expected_bytes=expected_bytes,
+                                  record_history=True, **features, **advanced)
+
     def choose_lighting(self):
-        from scene_lighting import PROFILES, configure_lighting, read_lighting
+        from scene_lighting import PROFILES, read_lighting_snapshot
         if self.project is None:
             return
         self.project.require_editable()
         if self.runtime_viewport.busy:
             raise ValueError("D3D11: wait for the current capture before changing lighting.")
         project = self.project
-        current = read_lighting(project.root)
+        current, expected_bytes = read_lighting_snapshot(project.root)
         dialog = tk.Toplevel(self.root)
         dialog.title("\u041e\u0441\u0432\u0435\u0449\u0435\u043d\u0438\u0435 D3D11")
         dialog.transient(self.root)
@@ -1143,7 +1162,8 @@ class EditorWindow:
 
         def apply():
             try:
-                configure_lighting(project, profile.get(), **{key: flag.get() for key, flag in check.items()})
+                features = {key: flag.get() for key, flag in check.items()}
+                self.apply_scene_lighting(project, profile.get(), current, expected_bytes, features)
             except (OSError, ValueError) as error:
                 messagebox.showerror("D3D11", str(error), parent=dialog)
                 return
@@ -1934,15 +1954,26 @@ class EditorWindow:
         self.refresh()
         self.status.set("Сцена сохранена.")
 
+    def step_scene_history(self, *, redo=False):
+        project = self.project
+        if project is None:
+            return
+        lighting = project.history_changes_lighting(redo=redo)
+        viewport = self.runtime_viewport
+        if lighting and viewport.busy:
+            raise ProjectError("D3D11: wait for the current capture before changing lighting.")
+        changed = project.redo() if redo else project.undo()
+        if lighting and changed:
+            viewport.invalidate()
+        self.refresh()
+        if lighting and changed and viewport.active:
+            viewport.refresh()
+
     def undo(self):
-        if self.project:
-            self.project.undo()
-            self.refresh()
+        self.step_scene_history()
 
     def redo(self):
-        if self.project:
-            self.project.redo()
-            self.refresh()
+        self.step_scene_history(redo=True)
 
     def preview(self):
         project = self.current()
