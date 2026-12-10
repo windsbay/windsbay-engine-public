@@ -259,6 +259,14 @@ def main(argv=None):
     zones = sub.add_parser("list-triggers", help="List authored trigger zones without editing the project")
     zones.add_argument("project", type=Path)
     from scene_lighting import PROFILES
+    fork = sub.add_parser("fork-without-placement", help="Create a reviewed editable copy without one saved placement")
+    fork.add_argument("project", type=Path)
+    fork.add_argument("object")
+    fork.add_argument("destination", type=Path)
+    fork_review = fork.add_mutually_exclusive_group(required=True)
+    fork_review.add_argument("--dry-run", action="store_true")
+    fork_review.add_argument("--expected-plan-sha256")
+
     lod = sub.add_parser("configure-scene-lod", help="Author one static native render LOD")
     lod.add_argument("project", type=Path)
     lod.add_argument("--object")
@@ -763,6 +771,10 @@ def main(argv=None):
                 if options.requires_flag is not None:
                     row["requiresFlag"] = options.requires_flag
                 result = configure_scene_action(project,row,options.replace_existing)
+            elif command == "fork-without-placement":
+                from placement_fork import fork_placement
+                result = fork_placement(project, options.object, options.destination, dry_run=options.dry_run,
+                                        expected_plan=options.expected_plan_sha256)
             elif command in {"remove-trigger", "remove-scene-action"}:
                 from event_retirement import retire_event
                 action = (options.phase, options.object) if command == "remove-scene-action" else None

@@ -688,3 +688,26 @@ non-patrol restriction are unchanged. This is a baked-pose switch, not
 skeletal crossfade or a general transition graph. No newer executable is
 needed: the unchanged native script VM executes the materialized script.
 Older editors reject the optional descriptor row, not silently loop it.
+
+## Fork a stock scene without one saved placement
+
+Close the editor or save the source first. Review and then create a new editable
+project outside the original. This never removes anything from the source:
+
+    python -B editor.py fork-without-placement PROJECT OBJECT_ID NEW_DIRECTORY --dry-run
+    python -B editor.py fork-without-placement PROJECT OBJECT_ID NEW_DIRECTORY --expected-plan-sha256 HASH
+    python -B editor.py check-scene NEW_DIRECTORY
+
+Use the reported `planSHA256` for exactly that object, saved input revision and
+destination. The review lists references that prevent the fork. Detach a
+trigger action, NPC action/observer, clip transition/cue, LOD binding or named
+selection explicitly before a new review. References are never removed for you.
+
+On Windows the new directory is published only after the editable copy reopens
+and passes native scene preflight. Existing directories are never overwritten.
+All recognized authored resources, including the removed placement's model,
+other placements, authored sidecars and saved selections are kept unchanged;
+only the scene JSON in the fork omits the selected placement. Profiles,
+recovery drafts, binaries, custom scripts/extensions and other top-level files
+are not copied. This is a local stock-project workflow, bounded to 4096 files
+and 512 MiB. Verify the fork through the existing Windows preview workflow.
