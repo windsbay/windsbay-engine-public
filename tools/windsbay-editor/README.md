@@ -826,6 +826,25 @@ skeletal crossfade or a general transition graph. No newer executable is
 needed: the unchanged native script VM executes the materialized script.
 Older editors reject the optional descriptor row, not silently loop it.
 
+## Guard a deferred single-scene lifecycle request
+
+An extension can store the current "wbSceneEpoch" when scheduling work and
+submit its lifecycle operation with that same generation:
+
+    Event("WindsBayEditorRequestSceneLifecycleAtEpoch", "ll", operation, capturedEpoch);
+
+Operations remain 1 (unload) and 2 (reload), with the same deferred teardown
+and first-valid-request priority. Capture the epoch when the task is queued;
+do not read the current epoch only when a delayed callback fires. A stale,
+zero or future epoch is ignored, without consuming a pending lifecycle slot.
+After an explicit unload, the last epoch still identifies the idle scene
+until a successful reload increments it. Do not persist the epoch or transfer
+it to another runtime process.
+
+The original one-argument WindsBayEditorRequestSceneLifecycle remains
+available for immediate or legacy callers. Neither scene pairs/catalogs
+nor authored progress or save formats use the new event.
+
 ## Require a stock BSP collider before preview
 
     python -B editor.py preview PROJECT OUTPUT_FOLDER --diagnostic --require-bsp wall-object

@@ -77,14 +77,29 @@ int wbSceneEpoch;
 
 // These requests can come from a synchronous trigger or clip callback.
 // Defer teardown to a frame handler and let the first valid request win.
-void WBEditorQueueSceneLifecycle()
+void WBEditorQueueLifecycleOperation(int request)
 {
-    int request;
-    request = GetEventData();
     if (wbScenePending != 0) return;
     if (request != 1 && request != 2) return;
     if (request == 1 && wbSceneActive == 0) return;
     wbScenePending = request;
+}
+
+void WBEditorQueueSceneLifecycle()
+{
+    int request;
+    request = GetEventData();
+    WBEditorQueueLifecycleOperation(request);
+}
+
+void WBEditorQueueSceneLifecycleAtEpoch()
+{
+    int request;
+    int expectedEpoch;
+    request = GetEventData();
+    expectedEpoch = GetEventData();
+    if (expectedEpoch <= 0 || expectedEpoch != wbSceneEpoch) return;
+    WBEditorQueueLifecycleOperation(request);
 }
 
 void WBEditorTickSceneLifecycle()
@@ -128,6 +143,7 @@ int SpawnEditorObjects()
     Trace("WB_EDITOR_SCENE_LOADED epoch=1 objects=" + editorCount);
     // SCENE_DISPATCHERS
     SetEventHandler("WindsBayEditorRequestSceneLifecycle", "WBEditorQueueSceneLifecycle", 0);
+    SetEventHandler("WindsBayEditorRequestSceneLifecycleAtEpoch", "WBEditorQueueSceneLifecycleAtEpoch", 0);
     SetEventHandler("frame", "WBEditorTickSceneLifecycle", 0);
     return 1;
 }
