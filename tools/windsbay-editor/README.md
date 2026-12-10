@@ -826,6 +826,25 @@ skeletal crossfade or a general transition graph. No newer executable is
 needed: the unchanged native script VM executes the materialized script.
 Older editors reject the optional descriptor row, not silently loop it.
 
+## Rename a static placement in an independent scene copy
+
+    python -B editor.py fork-renamed-placement PROJECT old-id new-id NEW_DIRECTORY --dry-run
+    python -B editor.py fork-renamed-placement PROJECT old-id new-id NEW_DIRECTORY --apply-plan REVIEWED_SHA256
+
+The review identifies exact scene and typed sidecar changes with hashes.
+On Windows the same reviewed inputs can be written to a new directory without
+overwriting the source or an occupied destination. The placement keeps its
+array position, pose, model and material. Stock trigger-action target IDs,
+static LOD target IDs and saved selection membership follow the rename. A
+rename that would reorder actions sharing an event is refused. Group template
+members, resource names and cue names are separate IDs and are not renamed.
+
+This command is limited to stock v1 static placements. It refuses clip/NPC
+placements, NPC-driven targets, unknown descriptors or project-root files,
+custom scripts/extensions and known saved state in the project directory.
+It does not look for external profiles or migrate any checkpoint. Preview the
+copy using a fresh editor preview profile, not an existing runtime save.
+
 ## Fork a stock scene without one saved placement
 
 Close the editor or save the source first. Review and then create a new editable

@@ -283,6 +283,14 @@ def main(argv=None):
     zones = sub.add_parser("list-triggers", help="List authored trigger zones without editing the project")
     zones.add_argument("project", type=Path)
     from scene_lighting import PROFILES
+    rename_place = sub.add_parser("fork-renamed-placement", help="Review and copy a stock scene with one static placement ID changed")
+    rename_place.add_argument("project", type=Path)
+    rename_place.add_argument("old")
+    rename_place.add_argument("new")
+    rename_place.add_argument("destination", type=Path)
+    rename_review = rename_place.add_mutually_exclusive_group(required=True)
+    rename_review.add_argument("--dry-run", action="store_true")
+    rename_review.add_argument("--apply-plan")
     fork = sub.add_parser("fork-without-placement", help="Create a reviewed editable copy without one saved placement")
     fork.add_argument("project", type=Path)
     fork.add_argument("object")
@@ -870,6 +878,10 @@ def main(argv=None):
                 from trigger_rename import fork_renamed_trigger
                 result = fork_renamed_trigger(project, options.old, options.new, options.destination,
                                               dry_run=options.dry_run, expected_plan=options.expected_plan_sha256)
+            elif command == "fork-renamed-placement":
+                from placement_rename import fork_renamed_placement
+                result = fork_renamed_placement(project, options.old, options.new, options.destination,
+                                                dry_run=options.dry_run, expected_plan=options.apply_plan)
             elif command == "fork-without-placement":
                 from placement_fork import fork_placement
                 result = fork_placement(project, options.object, options.destination, dry_run=options.dry_run,
