@@ -542,6 +542,23 @@ script API, so also remove the project script calls when removing its final
 condition. Stock static paired exports still exclude the action/trigger sidecars.
 Signal Supply projects a verified existing quest state into the flag.
 
+### Apply a variant to an exact existing stock group placement
+
+    python -B -X utf8 editor.py apply-group-variant PROJECT OLD_TEMPLATE NEW_TEMPLATE --prefix MODULE --position 1 0 0 --yaw 30 --dry-run
+    python -B -X utf8 editor.py apply-group-variant PROJECT OLD_TEMPLATE NEW_TEMPLATE --prefix MODULE --position 1 0 0 --yaw 30 --apply-plan REVIEWED_SHA256
+
+Use the prefix, position, yaw and scale you used to place the old template.
+Both templates must contain the same exact ordered member IDs and keep the
+same anchor position and heading. The editor reconstructs the original
+placements and compares every member, not only the prefix: it will not
+overwrite a manually edited or missing member. This does not claim stored
+instance provenance or upgrade groups globally. The review pins both
+templates, the saved scene, stock authoring context and the bound runtime
+assets of both states. Applying it replaces only the saved scene atomically;
+membership, object IDs, order and all template/asset files stay unchanged.
+A stale plan or failed scene preflight does not write. To reverse, review
+the same anchored placement with the before/after templates swapped.
+
 ### Rename a trigger and its stock links in an independent scene copy
 
     python -B -X utf8 editor.py fork-renamed-trigger PROJECT old-id new-id NEW_DIRECTORY --dry-run

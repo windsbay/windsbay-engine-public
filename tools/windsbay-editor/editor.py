@@ -214,6 +214,17 @@ def main(argv=None):
                            metavar=("PREFIX","X","Y","Z","YAW","SCALE"),
                            help="Add an explicit pose for the same group; all instances are saved together")
     placement.add_argument("--dry-run", action="store_true", help="Report every new object without saving")
+    variant = sub.add_parser("apply-group-variant", help="Review and replace exact saved group members")
+    variant.add_argument("project", type=Path)
+    variant.add_argument("before")
+    variant.add_argument("after")
+    variant.add_argument("--prefix", required=True)
+    variant.add_argument("--position", type=float, nargs=3, required=True, metavar=("X","Y","Z"))
+    variant.add_argument("--yaw", type=float, default=0.0)
+    variant.add_argument("--scale", type=float, default=1.0)
+    decision = variant.add_mutually_exclusive_group(required=True)
+    decision.add_argument("--dry-run", action="store_true")
+    decision.add_argument("--apply-plan", dest="expected_plan_sha256", metavar="SHA256")
     panel = sub.add_parser("create-bsp-panel", help="Author a wall or floor GM with a planar BSP leaf")
     panel.add_argument("project", type=Path)
     panel.add_argument("id")
@@ -647,6 +658,11 @@ def main(argv=None):
                 if not options.dry_run:
                     project.save()
                 result = {"objects": [item.as_data() for item in placed]}
+            elif command == "apply-group-variant":
+                from group_variant_apply import apply_variant
+                result = apply_variant(project, options.before, options.after, options.prefix,
+                                       options.position, options.yaw, options.scale, dry_run=options.dry_run,
+                                       expected_plan=options.expected_plan_sha256)
             elif command == "create-bsp-panel":
                 from bsp_panel_authoring import create_bsp_panel
                 result = create_bsp_panel(project, options.id, options.plane, options.width, options.length)
