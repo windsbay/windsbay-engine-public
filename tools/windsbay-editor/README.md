@@ -542,6 +542,28 @@ script API, so also remove the project script calls when removing its final
 condition. Stock static paired exports still exclude the action/trigger sidecars.
 Signal Supply projects a verified existing quest state into the flag.
 
+### Catalog of saved static scenes over one resource root
+
+    python -B -X utf8 editor.py preview PROJECT PREVIEW_PARENT --catalog-scene terrace PROJECT/snapshots/terrace.json --catalog-scene yard PROJECT/snapshots/yard.json
+    python -B -X utf8 editor.py build PROJECT INTERNAL.zip --catalog-scene terrace PROJECT/snapshots/terrace.json --catalog-scene yard PROJECT/snapshots/yard.json
+
+Supply two to seven distinct named saved scene-v1 snapshots in the same stock
+project, outside program/ and resource/. The current saved scene is primary;
+Interact cycles through primary, the specified scenes in option order, then
+primary again. The same saved catalog works in a verified/clean-restored
+guarded archive using the existing launcher. Each scene is limited to 64
+static objects. Material, clip and scene-scoped bindings aren't supported,
+and a pair checkpoint cannot be combined with a catalog.
+
+Preview/export review the shared GM/DDS closure for every scene. The native
+runtime stages the candidate models off the active layer and commits only
+after every model loads. A model that becomes unavailable on transition keeps
+the current scene/epoch. Hot resource replacement in the same process is not
+verified. Unknown, current, busy or stale requests are rejected. The existing named switch event
+accepts destination and current epoch just as for a pair. This is not a
+streamer, persisted catalog progress, live asset monitoring or a replacement
+for the existing optional pair/checkpoint path.
+
 ### Rebalance existing PCM cues in one reviewed edit
 
     python -B -X utf8 editor.py mix-scene-audio PROJECT --edge hatch enter 0.2 --clip wheel tooth 0.4 --dry-run

@@ -178,7 +178,8 @@ def launch(project, release, launcher, instance, diagnostic=False, *, adapter="h
     return _launch(project, release, launcher, instance, diagnostic, adapter=adapter)
 
 
-def _launch(project, release, launcher, instance, diagnostic, *, adapter, saved_preview=False, pair=None, alternate_project_plan=None):
+def _launch(project, release, launcher, instance, diagnostic, *, adapter, saved_preview=False, pair=None,
+            alternate_project_plan=None, catalog=None):
     if adapter not in ("hardware", "warp") or not diagnostic and adapter != "hardware":
         raise ProjectError("WARP доступен только в явно запрошенной диагностике D3D11.")
     if os.name != "nt":
@@ -230,8 +231,15 @@ def _launch(project, release, launcher, instance, diagnostic, *, adapter, saved_
                 alternate_sha = materialize_alternate_project(stage, alternate_project_plan)
             else:
                 alternate_sha = materialize_pair(stage, pair)
+        catalog_shas = None
+        if catalog is not None:
+            from scene_catalog import materialize_catalog, require_catalog_revision
+            if Project(stage).scene_data() != project.scene_data():
+                raise ProjectError("The staged primary no longer matches the saved catalog preview.")
+            catalog_shas = materialize_catalog(stage, catalog)
+            require_catalog_revision(project, catalog)
         if saved_preview:
-            # No preview profile is allocated if either scene failed validation.
+            # No preview profile is allocated if a selected scene failed validation.
             preview_parent = Path(tempfile.mkdtemp(prefix=f"{project.id}-preview-", dir=stage_parent))
             instance = preview_parent / "runtime"
         command = [
@@ -270,11 +278,13 @@ def _launch(project, release, launcher, instance, diagnostic, *, adapter, saved_
         details["PreviewDirectory"] = str(preview_parent)
     if alternate_sha is not None:
         details["AlternateSceneSHA256"] = alternate_sha
+    if catalog_shas is not None:
+        details["CatalogSnapshotSHA256"] = catalog_shas
     return process, details
 
 
 def launch_saved_preview(project, release, launcher, parent, diagnostic=False, *, adapter="hardware",
-                         alternate_scene=None, alternate_project=None):
+                         alternate_scene=None, alternate_project=None, catalog_scenes=None):
     if not diagnostic and adapter != "hardware":
         raise ProjectError("WARP доступен только в явно запрошенной диагностике D3D11.")
     if project.dirty:
@@ -285,6 +295,14 @@ def launch_saved_preview(project, release, launcher, parent, diagnostic=False, *
     pair = plan = None
     if alternate_scene is not None and alternate_project is not None:
         raise ProjectError("Choose an alternate snapshot or alternate project, not both.")
+    catalog = None
+    if catalog_scenes is not None:
+        if alternate_scene is not None or alternate_project is not None:
+            raise ProjectError("Choose a pair or a static catalog, not both.")
+        if scene_uses_pair_checkpoint(saved):
+            raise ProjectError("Native pair checkpoints cannot be used with a scene catalog.")
+        from scene_catalog import read_catalog
+        catalog = read_catalog(saved, catalog_scenes)
     if alternate_scene is not None or alternate_project is not None:
         if scene_uses_pair_checkpoint(saved):
             raise ProjectError("Native pair checkpoints require a paired export and ordinary restored launcher.")
@@ -295,7 +313,8 @@ def launch_saved_preview(project, release, launcher, parent, diagnostic=False, *
             from scene_pair import read_alternate
             pair = read_alternate(saved, alternate_scene)
     process, details = _launch(saved, release, launcher, parent, diagnostic,
-                               adapter=adapter, saved_preview=True, pair=pair, alternate_project_plan=plan)
+                               adapter=adapter, saved_preview=True, pair=pair, alternate_project_plan=plan,
+                               catalog=catalog)
     details["SavedSceneSHA256"] = (hashlib.sha256(saved.saved_data).hexdigest()
                                    if saved.saved_data is not None else None)
     return process, details
@@ -315,7 +334,7 @@ def _require_export_revision(project):
 
 
 @contextmanager
-def _export_publication(project, plan=None):
+def _export_publication(project, plan=None, catalog=None):
     # Hold the same short lock as Save only across recheck + publish, never
     # while building the archive. Non-cooperating writers are not locked out.
     roots = (project.root,) if plan is None else sorted((project.root, plan.root))
@@ -326,10 +345,14 @@ def _export_publication(project, plan=None):
         if plan is not None:
             from scene_pair_project import require_alternate_export_revision
             require_alternate_export_revision(plan)
+        if catalog is not None:
+            from scene_catalog import require_catalog_revision
+            require_catalog_revision(project, catalog)
         yield
 
 
-def export(project, release, launcher, destination, *, alternate_scene=None, alternate_project=None):
+def export(project, release, launcher, destination, *, alternate_scene=None, alternate_project=None,
+           catalog_scenes=None):
     # Explicitly exporting an unsaved draft remains valid. Freeze the reviewed
     # object sequence and never save it as a side effect of packaging.
     project = copy(project)
@@ -340,6 +363,14 @@ def export(project, release, launcher, destination, *, alternate_scene=None, alt
     if alternate_scene is not None and alternate_project is not None:
         raise ProjectError("Choose an alternate snapshot or alternate project, not both.")
     checkpoint = scene_uses_pair_checkpoint(project)
+    catalog = None
+    if catalog_scenes is not None:
+        if alternate_scene is not None or alternate_project is not None:
+            raise ProjectError("Choose a pair or a static catalog, not both.")
+        if checkpoint:
+            raise ProjectError("Native pair checkpoints cannot be used with a scene catalog.")
+        from scene_catalog import read_catalog
+        catalog = read_catalog(project, catalog_scenes)
     if checkpoint and (alternate_scene is None or len(project.id) > 64):
         raise ProjectError("Native pair checkpoints require a paired export and a project ID of at most 64 characters.")
     if alternate_project is not None:
@@ -377,7 +408,11 @@ def export(project, release, launcher, destination, *, alternate_scene=None, alt
         elif pair is not None:
             from scene_pair import materialize_pair
             materialize_pair(stage, pair)
+        if catalog is not None:
+            from scene_catalog import materialize_catalog
+            materialize_catalog(stage, catalog)
         configure_native_backend(stage / "engine.ini")
         return export_project(stage, Path(release), Path(launcher), destination, guarded=True,
-                              publication=(lambda: _export_publication(project, plan)) if plan is not None
-                              else (lambda: _export_publication(project)))
+                              publication=(lambda: _export_publication(project, catalog=catalog)) if catalog is not None
+                              else ((lambda: _export_publication(project, plan)) if plan is not None
+                                    else (lambda: _export_publication(project))))

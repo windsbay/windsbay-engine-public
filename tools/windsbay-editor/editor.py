@@ -436,6 +436,8 @@ def main(argv=None):
                        help="review one compatible static scene-v1 snapshot alongside the saved primary scene")
     alternate.add_argument("--alternate-project", type=Path,
                            help="stage one separate saved static project's referenced GM/DDS resources")
+    alternate.add_argument("--catalog-scene", nargs=2, action="append", metavar=("NAME","SNAPSHOT"),
+                           help="stage 2-7 saved v1 scenes over the primary resource root")
     saved.add_argument("--diagnostic", action="store_true")
     saved.add_argument("--wait", action="store_true")
     saved.add_argument("--adapter", choices=("hardware", "warp"), default="hardware",
@@ -448,6 +450,8 @@ def main(argv=None):
                         help="include one compatible static scene-v1 snapshot alongside the primary scene")
     pair_export.add_argument("--alternate-project", type=Path,
                              help="include one separate static project's reviewed GM/DDS closure")
+    pair_export.add_argument("--catalog-scene", nargs=2, action="append", metavar=("NAME","SNAPSHOT"),
+                             help="include 2-7 saved static v1 scenes over the primary resource root")
     check = sub.add_parser("check-scene", help="Проверить ресурсы без экспорта")
     check.add_argument("project", type=Path)
     bsp = sub.add_parser("inspect-scene-bsp", help="Inspect saved GM BSP providers without launching")
@@ -888,7 +892,8 @@ def main(argv=None):
                     process, result = launch_saved_preview(project, options.release, options.launcher,
                                                            options.directory, options.diagnostic, adapter=options.adapter,
                                                            alternate_scene=options.alternate_scene,
-                                                           alternate_project=options.alternate_project)
+                                                           alternate_project=options.alternate_project,
+                                                           catalog_scenes=options.catalog_scene)
                 else:
                     process, result = launch(project, options.release, options.launcher,
                                              options.instance, options.diagnostic, adapter=options.adapter)
@@ -904,7 +909,8 @@ def main(argv=None):
                     result["renderer"] = require_native_frame(result["ProfileDirectory"], options.adapter)
             else:
                 result = export(project, options.release, options.launcher, options.archive,
-                                alternate_scene=options.alternate_scene, alternate_project=options.alternate_project)
+                                alternate_scene=options.alternate_scene, alternate_project=options.alternate_project,
+                                catalog_scenes=options.catalog_scene)
         print(json.dumps(result, ensure_ascii=False, indent=2))
         return int(result.get("exitCode", 0) != 0)
     except (OSError, ValueError, subprocess.SubprocessError) as error:
