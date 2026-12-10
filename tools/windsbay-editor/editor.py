@@ -261,6 +261,14 @@ def main(argv=None):
     trigger_mode.add_argument("--dwell-ms", type=int, help="Require 250..5000 ms of fresh in-zone position samples")
     trigger_mode.add_argument("--use-toggle", action="store_true", help="Toggle only on stock Interact inside the zone")
     trigger.add_argument("--replace-existing", action="store_true")
+    rename_event = sub.add_parser("fork-renamed-trigger", help="Copy a stock scene with one reviewed trigger ID rename")
+    rename_event.add_argument("project", type=Path)
+    rename_event.add_argument("old")
+    rename_event.add_argument("new")
+    rename_event.add_argument("destination", type=Path)
+    decision = rename_event.add_mutually_exclusive_group(required=True)
+    decision.add_argument("--dry-run", action="store_true")
+    decision.add_argument("--apply-plan", dest="expected_plan_sha256", metavar="SHA256")
     zones = sub.add_parser("list-triggers", help="List authored trigger zones without editing the project")
     zones.add_argument("project", type=Path)
     from scene_lighting import PROFILES
@@ -827,6 +835,10 @@ def main(argv=None):
                 if options.requires_flag is not None:
                     row["requiresFlag"] = options.requires_flag
                 result = configure_scene_action(project,row,options.replace_existing)
+            elif command == "fork-renamed-trigger":
+                from trigger_rename import fork_renamed_trigger
+                result = fork_renamed_trigger(project, options.old, options.new, options.destination,
+                                              dry_run=options.dry_run, expected_plan=options.expected_plan_sha256)
             elif command == "fork-without-placement":
                 from placement_fork import fork_placement
                 result = fork_placement(project, options.object, options.destination, dry_run=options.dry_run,

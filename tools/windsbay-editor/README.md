@@ -542,6 +542,21 @@ script API, so also remove the project script calls when removing its final
 condition. Stock static paired exports still exclude the action/trigger sidecars.
 Signal Supply projects a verified existing quest state into the flag.
 
+### Rename a trigger and its stock links in an independent scene copy
+
+    python -B -X utf8 editor.py fork-renamed-trigger PROJECT old-id new-id NEW_DIRECTORY --dry-run
+    python -B -X utf8 editor.py fork-renamed-trigger PROJECT old-id new-id NEW_DIRECTORY --apply-plan REVIEWED_SHA256
+
+The command changes the trigger ID and its direct typed action, edge-audio and
+edge-transition references in a validated, newly created project directory.
+Scene placements, cue string, assets, unrelated links, and the original
+project stay unchanged. Choose a new ID at the same sorted position so the
+stock runtime preserves event order, even during simultaneous edges. The
+review pins source files, exact IDs, destination and postimages; a stale plan,
+occupied destination, non-stock script or unrecognized JSON sidecar refuses
+without publishing a partial copy. Requires a stock editable Windows project.
+This is not a custom extension refactor or a save migration.
+
 ### Author a new planar BSP wall or floor
 
     python -B -X utf8 editor.py create-bsp-panel PROJECT wall-panel --plane wall --width 2 --length 1.5
