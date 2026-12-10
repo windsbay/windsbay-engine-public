@@ -416,6 +416,20 @@ first-party reference-scene-pair can be built with alternate layouts and
 these bindings without changing either layout or extension.
 
 
+### Check Windows release inputs before packaging
+
+    python -B -X utf8 editor.py --release "C:/build/Release" --launcher "C:/build/Start WindsBay Project.ps1" release-check --tool "C:/build/windsbay-d3d11-viewer.exe" --project "C:/authoring/SavedScene"
+
+This read-only command audits the exact binary selection used by guarded
+export, plus each explicitly listed x64 PE tool (repeat `--tool` for tool DLLs).
+The JSON receipt records SHA-256, byte sizes and ordinary and delay imports
+and optional saved-scene resource validation. Missing or corrupt files,
+unsupported release inputs and DX9/DDraw imports fail the command. No runtime
+or tool DLL is loaded. It does not recursively discover tool dependencies,
+license third-party binaries, prove a clean rebuild, or certify the GPU:
+run a fresh isolated D3D11 preview and independently verify the eventual
+guarded archive. This is separate from the editor's runtime availability check.
+
 ### Exporting a reviewed scene
 
 The editor can export the current in-memory scene, including intentional unsaved

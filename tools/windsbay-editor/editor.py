@@ -394,6 +394,10 @@ def main(argv=None):
     restore_bundle.add_argument("destination", type=Path)
     restore_bundle.add_argument("--sha256", required=True, help="Independently supplied SHA-256 of the entire archive")
     sub.add_parser("runtime-info", help="проверить комплект D3D11 без запуска")
+    check_release = sub.add_parser("release-check", help="Audit guarded Windows x64 release inputs without executing them")
+    check_release.add_argument("--tool", type=Path, action="append", default=[],
+                               help="additional explicit x64 PE file to audit; repeat for its sidecar binaries")
+    check_release.add_argument("--project", type=Path, help="also check a selected saved scene and its runtime requirements")
     options = parser.parse_args(argv)
     try:
         command = options.command or "gui"
@@ -405,7 +409,10 @@ def main(argv=None):
             result = runtime_readiness(options.release, options.launcher)
             print(json.dumps(result, ensure_ascii=False, indent=2))
             return 0 if result["ready"] else 1
-        if command == "verify-export":
+        if command == "release-check":
+            from release_readiness import release_check
+            result = release_check(options.release, options.launcher, options.tool, options.project)
+        elif command == "verify-export":
             from verify_export import verify_export
             result = verify_export(options.archive, options.sha256)
         elif command == "restore-export":

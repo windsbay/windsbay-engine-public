@@ -145,6 +145,56 @@ def _zip_info(name: str, size: int) -> zipfile.ZipInfo:
     return info
 
 
+def guarded_core(launcher):
+    """Select the core used to build the same guarded package, without executing it."""
+    _plain_path(launcher)
+    with launcher.open("rb") as source:
+        header = source.read(512)
+    # Re-exporting a restored package must never wrap an existing guard again.
+    if _GUARD_MARKER in header.splitlines():
+        launcher = launcher.with_name(_CORE_NAME)
+        _plain_path(launcher)
+        with launcher.open("rb") as source:
+            if b"# WB_EXPORT_LAUNCHER_WRAPPER_V" in source.read(512):
+                raise ValueError("Invalid nested guarded launcher")
+    elif b"# WB_EXPORT_LAUNCHER_WRAPPER_V" in header:
+        raise ValueError("Unsupported guarded launcher version")
+    return launcher
+
+
+def audit_release(release, core):
+    """Audit the exact runtime member set used by a guarded Windows export."""
+    from runtime_imports import audit_runtime_member
+
+    _plain_path(release, directory=True)
+    engine = release / "engine.exe"
+    _plain_path(engine)
+    audit = audit_runtime_member(engine, engine=True)
+    runtime_audits = {"Release/engine.exe": audit}
+    imported = set().union(*audit["imports"].values())
+    imported_fmod = {key for key in imported if fmod_dll(key)}
+    pcm = audit["sha256"] == PCM_RELEASE["engine.exe"]
+    if not pcm and imported_fmod != {"fmod.dll"}:
+        raise ValueError("The Release engine is not the qualified PCM runtime or supported FMOD runtime")
+    pcm_launcher = None
+    if pcm:
+        reject_fmod_names(path.name for path in release.iterdir())
+        if _plain_path(core).st_size > MAX_CORE:
+            raise ValueError("Qualified PCM launcher exceeds the stock core size limit")
+        pcm_launcher = pcm_core(core.read_bytes())
+    elif _plain_path(core).st_size <= MAX_CORE and _hash_file(core)[0] == PCM_CORE_SHA:
+        raise ValueError("A qualified PCM launcher cannot launch an FMOD Release")
+    for name in (COMMON if pcm else _RUNTIME_FILES):
+        key = f"Release/{name}"
+        if key not in runtime_audits:
+            binary = release / name
+            _plain_path(binary)
+            runtime_audits[key] = audit_runtime_member(binary)
+    if pcm:
+        require_pcm_table({name: runtime_audits[f"Release/{name}"] for name in COMMON})
+    return pcm, runtime_audits, pcm_launcher
+
+
 def export_project(project: Path, release: Path, launcher: Path, destination: Path, *, guarded=False, publication=nullcontext) -> dict:
     """Write a deterministic ZIP without replacing an existing destination."""
     project, release, launcher, destination = (
@@ -167,15 +217,7 @@ def export_project(project: Path, release: Path, launcher: Path, destination: Pa
         guard = _GUARD.read_bytes()
         with launcher.open("rb") as source:
             launcher_header = source.read(512)
-        # Re-exporting a project from a restored ZIP must never wrap an existing guard again.
-        if _GUARD_MARKER in launcher_header.splitlines():
-            launcher = launcher.with_name(_CORE_NAME)
-            _plain_path(launcher)
-            with launcher.open("rb") as source:
-                if b"# WB_EXPORT_LAUNCHER_WRAPPER_V" in source.read(512):
-                    raise ValueError("Invalid nested guarded launcher")
-        elif b"# WB_EXPORT_LAUNCHER_WRAPPER_V" in launcher_header:
-            raise ValueError("Unsupported guarded launcher version")
+        launcher = guarded_core(launcher)
         entries[_CORE_NAME] = launcher
         entries[_LAUNCHER_NAME] = guard
         entries["README.txt"] += (
@@ -186,31 +228,13 @@ def export_project(project: Path, release: Path, launcher: Path, destination: Pa
     runtime_audits = {}
     pcm = False
     if guarded:
-        from runtime_imports import audit_runtime_member
-        engine = release / "engine.exe"
-        _plain_path(engine)
-        audit = audit_runtime_member(engine, engine=True)
-        runtime_audits["Release/engine.exe"] = audit
-        imported_fmod = {key for key in set().union(*audit["imports"].values()) if fmod_dll(key)}
-        pcm = audit["sha256"] == PCM_RELEASE["engine.exe"]
-        if not pcm and imported_fmod != {"fmod.dll"}:
-            raise ValueError("The Release engine is not the qualified PCM runtime or supported FMOD runtime")
+        pcm, runtime_audits, pcm_launcher = audit_release(release, launcher)
         if pcm:
-            reject_fmod_names(path.name for path in release.iterdir())
-            if _plain_path(launcher).st_size > MAX_CORE:
-                raise ValueError("Qualified PCM launcher exceeds the stock core size limit")
-            entries[_CORE_NAME] = pcm_core(launcher.read_bytes())
-        elif _plain_path(launcher).st_size <= MAX_CORE and _hash_file(launcher)[0] == PCM_CORE_SHA:
-            raise ValueError("A qualified PCM launcher cannot launch an FMOD Release")
+            entries[_CORE_NAME] = pcm_launcher
     for name in (COMMON if pcm else _RUNTIME_FILES):
         binary = release / name
         _plain_path(binary)
-        key = f"Release/{name}"
-        if guarded and key not in runtime_audits:
-            runtime_audits[key] = audit_runtime_member(binary)
-        entries[key] = binary
-    if pcm:
-        require_pcm_table({name: runtime_audits[f"Release/{name}"] for name in COMMON})
+        entries[f"Release/{name}"] = binary
     license_file = release.parent / "LICENSE.txt"
     if os.path.lexists(license_file):
         _plain_path(license_file)
