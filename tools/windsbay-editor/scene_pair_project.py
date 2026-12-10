@@ -29,6 +29,7 @@ class AlternateProject:
     saved_scene: bytes
     items: tuple
     assets: tuple
+    shared: frozenset
 
 
 def _fingerprint(root, relative, *, output=None):
@@ -94,16 +95,16 @@ def _geometry_names(root, items):
 
 
 
-def read_alternate_project(primary, directory, preview_parent):
+def read_alternate_project(primary, directory, output_path):
     _require_static(primary)
     root = Path(directory).absolute()
     _plain_path(root, directory=True)
     root = root.resolve()
-    target = Path(preview_parent).absolute().resolve()
+    target = Path(output_path).absolute().resolve()
     if root == primary.root or root.is_relative_to(primary.root) or primary.root.is_relative_to(root):
         raise ProjectError("Choose a separate non-nested alternate project.")
     if target.is_relative_to(root):
-        raise ProjectError("Choose a preview directory outside the alternate project.")
+        raise ProjectError("Choose an output path outside the alternate project.")
     try:
         alternate = Project(root)
         _require_static(alternate)
@@ -115,6 +116,7 @@ def read_alternate_project(primary, directory, preview_parent):
         names = _geometry_names(root, alternate.objects)
         inventory = _case_map(alternate)
         assets = []
+        shared = set()
         total = 0
         base = _case_map(primary)
         for path in sorted(names):
@@ -125,10 +127,11 @@ def read_alternate_project(primary, directory, preview_parent):
                 raise ProjectError("Alternate project resources exceed the preview byte limit.")
             asset = _fingerprint(root, path)
             total += asset.size
-            _same_if_present(primary.root, base, asset)
+            if _same_if_present(primary.root, base, asset):
+                shared.add(path)
             assets.append(asset)
         _check_scene(root, alternate.saved_data)
-        return AlternateProject(root, primary.root, alternate.saved_data, tuple(alternate.objects), tuple(assets))
+        return AlternateProject(root, primary.root, alternate.saved_data, tuple(alternate.objects), tuple(assets), frozenset(shared))
     except (OSError, ValueError, struct.error) as error:
         raise ProjectError(f"Alternate project preview preflight failed: {error}") from error
 
@@ -167,3 +170,24 @@ def materialize_alternate_project(stage, plan):
         raise ProjectError("Staged alternate geometry no longer matches the reviewed resource closure.")
     return materialize_pair(stage, plan.items)
 
+
+def require_alternate_export_revision(plan):
+    # Called only in the short guarded publication window. Both source
+    # writers are locked by services; no relocation or asset copy here.
+    _check_scene(plan.root, plan.saved_scene)
+    source = Project(plan.root)
+    _require_static(source)
+    if source.extension:
+        raise ProjectError("Alternate project gained a script extension after export review.")
+    if source.saved_data != plan.saved_scene:
+        raise ProjectError("Saved alternate scene changed during export review.")
+    if _geometry_names(plan.root, plan.items) != {asset.relative for asset in plan.assets}:
+        raise ProjectError("Alternate geometry closure changed during export review.")
+    alternate = _case_map(source)
+    primary = _case_map(Project(plan.primary_root))
+    for asset in plan.assets:
+        path = asset.relative
+        if alternate.get(path.casefold()) != path or _fingerprint(plan.root, path) != asset:
+            raise ProjectError(f"Alternate project resource changed during export: {path}.")
+        if _same_if_present(plan.primary_root, primary, asset) != (path in plan.shared):
+            raise ProjectError(f"Primary resource sharing changed during export: {path}.")

@@ -1,6 +1,6 @@
 """Use the existing project launcher and deterministic exporter."""
 
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from copy import copy
 import hashlib
 import json
@@ -315,26 +315,37 @@ def _require_export_revision(project):
 
 
 @contextmanager
-def _export_publication(project):
+def _export_publication(project, plan=None):
     # Hold the same short lock as Save only across recheck + publish, never
     # while building the archive. Non-cooperating writers are not locked out.
-    with locked_project(project.root):
+    roots = (project.root,) if plan is None else sorted((project.root, plan.root))
+    with ExitStack() as locks:
+        for root in roots:
+            locks.enter_context(locked_project(root))
         _require_export_revision(project)
+        if plan is not None:
+            from scene_pair_project import require_alternate_export_revision
+            require_alternate_export_revision(plan)
         yield
 
 
-def export(project, release, launcher, destination, *, alternate_scene=None):
+def export(project, release, launcher, destination, *, alternate_scene=None, alternate_project=None):
     # Explicitly exporting an unsaved draft remains valid. Freeze the reviewed
     # object sequence and never save it as a side effect of packaging.
     project = copy(project)
     project.objects = list(project.objects)
     _require_export_revision(project)
     require_preflight(scene_preflight(project))
-    pair = None
+    pair = plan = None
+    if alternate_scene is not None and alternate_project is not None:
+        raise ProjectError("Choose an alternate snapshot or alternate project, not both.")
     checkpoint = scene_uses_pair_checkpoint(project)
     if checkpoint and (alternate_scene is None or len(project.id) > 64):
         raise ProjectError("Native pair checkpoints require a paired export and a project ID of at most 64 characters.")
-    if alternate_scene is not None:
+    if alternate_project is not None:
+        from scene_pair_project import read_alternate_project
+        plan = read_alternate_project(project, alternate_project, destination)
+    elif alternate_scene is not None:
         from scene_pair import read_alternate
         pair = read_alternate(project, alternate_scene)
     authored_sun = scene_uses_authored_sun(project.root)
@@ -360,9 +371,13 @@ def export(project, release, launcher, destination, *, alternate_scene=None):
                 or (staged_checkpoint and not checkpoint) or (staged_mask and not mask50)):
             require_native_runtime(release_executable, authored_sun=staged_sun,
                                    authored_point=staged_point, pair_checkpoint=staged_checkpoint, mask50=staged_mask)
-        if pair is not None:
+        if plan is not None:
+            from scene_pair_project import materialize_alternate_project
+            materialize_alternate_project(stage, plan)
+        elif pair is not None:
             from scene_pair import materialize_pair
             materialize_pair(stage, pair)
         configure_native_backend(stage / "engine.ini")
         return export_project(stage, Path(release), Path(launcher), destination, guarded=True,
-                              publication=lambda: _export_publication(project))
+                              publication=(lambda: _export_publication(project, plan)) if plan is not None
+                              else (lambda: _export_publication(project)))

@@ -794,3 +794,23 @@ snapshot. The fork uses their current saved bytes when reviewed, refuses
 changes during copying and never writes to the original project. Missing or
 invalid required assets still reject recovery. Native scripts and general
 gameplay saves are not migrated.
+
+### Build and verify a guarded internal ZIP with a separate static scene B
+
+    python -B editor.py build PROJECT_A INTERNAL.zip --alternate-project PROJECT_B
+    python -B editor.py verify-export INTERNAL.zip --sha256 REVIEWED_SHA
+    python -B editor.py restore-export INTERNAL.zip NEW_DIRECTORY --sha256 REVIEWED_SHA
+
+The same separate-project GM/DDS closure used in preview is now included in
+the existing guarded internal export instead of manually merging resources
+into the primary authoring project. Scene B supplies only its saved static
+placements and validated reachable GM/DDS. Before the final no-overwrite
+publication both project writers are briefly locked; a changed saved A/B
+scene, B asset or A/B sharing arrangement aborts. The restored package
+uses A's runtime and configured interaction route as before.
+
+This does not change Windows runtime eligibility, license/provenance
+requirements or redistribution permissions. It does not enable checkpoints
+for separate-source pairs, extra scripts from B, dynamic streaming, or
+arbitrary resource namespaces. Existing --alternate-scene behavior remains
+unchanged, including its previously supported paired checkpoint path.
