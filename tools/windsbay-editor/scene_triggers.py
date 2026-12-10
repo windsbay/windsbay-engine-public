@@ -47,15 +47,13 @@ def _validate_use_overlap(zones):
                 raise ProjectError(f"Use zones must not touch or overlap: {first['id']}, {second['id']}.")
 
 
-def validate_use_context(root, zones, objects, *, describe=None):
-    if not any(zone["mode"] == "use-toggle" for zone in zones):
-        return
+def require_stock_trigger_context(root, *, purpose="Use-toggle zones"):
     if existing(root / EXTENSION):
-        raise ProjectError("Use-toggle zones require stock Interact ownership without a custom extension.")
+        raise ProjectError(f"{purpose} require stock Interact ownership without a custom extension.")
     from scene_camera import _AUTHORED_VIEW, _DEFAULT_GLOBALS, _DEFAULT_VIEW, _MARKED_GLOBALS
     from scene_input import read_input, runtime_input_script
     if read_json(root / MANIFEST)[0].get("entry") != "editor_scene.c":
-        raise ProjectError("Use-toggle zones require the stock editor_scene.c entry.")
+        raise ProjectError(f"{purpose} require the stock editor_scene.c entry.")
     runtime_input_script(root,read_input(root) or {"inputSchemaVersion":1,"interact":"E","forward":"W"})
     template = Path(__file__).with_name("template")
     world = root / "program/editor_world.c"
@@ -67,12 +65,18 @@ def validate_use_context(root, zones, objects, *, describe=None):
     if text.count(_AUTHORED_VIEW) == 1 and len(_MARKED_GLOBALS.findall(text)) == 1:
         text = _MARKED_GLOBALS.sub(_DEFAULT_GLOBALS,text).replace(_AUTHORED_VIEW,_DEFAULT_VIEW)
     if text != (template / "program/editor_world.c").read_text(encoding="utf-8-sig"):
-        raise ProjectError("Use-toggle zones require the stock editor world.")
+        raise ProjectError(f"{purpose} require the stock editor world.")
     approved = {(template / "program/editor_environment.c").read_text(encoding="utf-8-sig"),
                 "int EditorLoadEnvironment() { return 1; }\n",
                 "int EditorLoadEnvironment() { return EditorAddWater(); }\n"}
     if environment.read_text(encoding="utf-8-sig") not in approved:
-        raise ProjectError("Use-toggle zones require a stock editor environment.")
+        raise ProjectError(f"{purpose} require a stock editor environment.")
+
+
+def validate_use_context(root, zones, objects, *, describe=None):
+    if not any(zone["mode"] == "use-toggle" for zone in zones):
+        return
+    require_stock_trigger_context(root)
     from scene_bindings import descriptors
     describe = describe or (lambda item: descriptors(root,item))
     if any(item.clip and describe(item)[4] is not None for item in objects):

@@ -340,6 +340,16 @@ def main(argv=None):
     action.add_argument("--seconds", type=float, required=True)
     action.add_argument("--requires-flag", help="Require a live project-supplied milestone flag")
     action.add_argument("--replace-existing", action="store_true")
+    for command_name in ("remove-trigger", "remove-scene-action"):
+        retire = sub.add_parser(command_name, help="Review and retire one saved native trigger or action")
+        retire.add_argument("project", type=Path)
+        retire.add_argument("trigger")
+        if command_name == "remove-scene-action":
+            retire.add_argument("phase", choices=("enter","exit"))
+            retire.add_argument("object")
+        review = retire.add_mutually_exclusive_group(required=True)
+        review.add_argument("--dry-run", action="store_true", help="List the exact removal or blockers without editing")
+        review.add_argument("--expected-plan-sha256", help="Apply only the exact previously reviewed removal")
     actions = sub.add_parser("list-scene-actions", help="List authored trigger actions")
     actions.add_argument("project", type=Path)
     npc_action = sub.add_parser("configure-npc-action", help="Toggle an object on native NPC interaction")
@@ -753,6 +763,11 @@ def main(argv=None):
                 if options.requires_flag is not None:
                     row["requiresFlag"] = options.requires_flag
                 result = configure_scene_action(project,row,options.replace_existing)
+            elif command in {"remove-trigger", "remove-scene-action"}:
+                from event_retirement import retire_event
+                action = (options.phase, options.object) if command == "remove-scene-action" else None
+                result = retire_event(project, options.trigger, action, dry_run=options.dry_run,
+                                      expected_plan=options.expected_plan_sha256)
             elif command == "list-scene-actions":
                 from scene_actions import read_scene_actions
                 from scene_triggers import read_scene_triggers

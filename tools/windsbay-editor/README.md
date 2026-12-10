@@ -416,6 +416,27 @@ first-party reference-scene-pair can be built with alternate layouts and
 these bindings without changing either layout or extension.
 
 
+### Retire a saved scene action or trigger safely
+
+    python -B -X utf8 editor.py remove-scene-action PROJECT gate-control enter gate --dry-run
+    python -B -X utf8 editor.py remove-trigger PROJECT gate-control --dry-run
+
+Each output reviews one exact removal. To apply, repeat the corresponding
+command with `--expected-plan-sha256 <PLAN_SHA256>` instead of `--dry-run`.
+Review again if the scene, stock control scripts or event descriptors changed.
+The command replaces only its own descriptor and leaves its format and path
+in place even when its last entry is removed.
+
+Trigger removal never cascades: if it is still used by a transform action,
+a zone WAV cue or a trigger-driven alternate clip, the review reports all
+those typed references and returns 1 without writing. Remove or redirect the
+listed entries deliberately with their authoring commands, then run a fresh
+trigger review. Scene action removal affects only its exact trigger/phase/
+object tuple; other actions and their prerequisites remain. The stock
+controller, world and environment are required; custom extensions are
+refused because their script dependencies cannot be inferred. No script,
+audio file, object, in-process state or save file is removed.
+
 ### Revise an existing native diffuse material
 
     python -B -X utf8 editor.py update-material PROJECT ID --fx resource/techniques/example.fx --technique MyTechnique --low resource/textures/low.dds --high resource/textures/high.dds --dry-run
