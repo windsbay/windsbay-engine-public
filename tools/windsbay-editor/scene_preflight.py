@@ -7,7 +7,7 @@ from resource_index import gm_info
 from scene_bindings import binding_path, build_bindings, descriptors
 from scene_triggers import OBSERVER_PATH, TRIGGER_PATH, read_scene_triggers, read_trigger_observer, validate_use_context
 from scene_actions import ACTION_PATH, read_scene_actions
-from scene_audio import AUDIO_PATH, read_scene_audio
+from scene_audio import AUDIO_PATH, scene_audio_issues
 from scene_clip_transitions import TRANSITION_PATH, resolve_transitions
 from npc_scene_actions import NPC_ACTION_PATH, read_npc_actions, require_action_budget
 from scene_lighting import LIGHTING_PATH, read_lighting
@@ -107,7 +107,7 @@ def scene_preflight(project):
             issue(None, TRIGGER_PATH, str(error))
         else:
             try:
-                read_scene_audio(project.root, triggers, project.objects)
+                issues.extend(scene_audio_issues(project.root, triggers, project.objects))
             except (OSError, ValueError, KeyError, TypeError) as error:
                 issue(None, AUDIO_PATH, str(error))
             try:
@@ -161,13 +161,23 @@ def scene_preflight(project):
             "issues": issues, "exitCode": int(bool(issues))}
 
 
-def require_preflight(report):
+def scene_issue_owner(item):
+    owner = item.get("displayObject") or item["object"] or "Проект"
+    if item.get("event"):
+        return f"{owner} / {item['event']}"
+    if trigger := item.get("trigger"):
+        owner = f"Триггер {trigger}"
+        if item.get("phase"):
+            owner = f"{owner} / {item['phase']}"
+    return owner
+
+
+def require_preflight(report, *, operation="экспортом"):
     if report["ok"]:
         return
     lines = []
     for item in report["issues"][:12]:
-        owner = item["object"] or "Проект"
-        lines.append(f"{owner} → {item['resource']}: {item['detail']}")
+        lines.append(f"{scene_issue_owner(item)} → {item['resource']}: {item['detail']}")
     if len(report["issues"]) > len(lines):
         lines.append(f"Остальные проблемы: {len(report['issues']) - len(lines)}. Полный список: check-scene.")
-    raise ProjectError("Исправьте ресурсы перед экспортом:\n" + "\n".join(lines))
+    raise ProjectError(f"Исправьте ресурсы перед {operation}:\n" + "\n".join(lines))

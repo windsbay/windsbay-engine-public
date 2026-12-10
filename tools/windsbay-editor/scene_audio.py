@@ -21,6 +21,12 @@ def cue_key(row):
     return "edge", row.get("trigger"), row.get("phase")
 
 
+class _CueWavError(ProjectError):
+    def __init__(self, path, detail):
+        self.resource = path
+        super().__init__(detail)
+
+
 def validate_wav(root, relative):
     # Narrow authoring profile: uncompressed little-endian PCM, bounded
     # one-shots in the existing sound resource root. No conversion/import.
@@ -94,7 +100,16 @@ def parse_cue(root, row, modes, checked, event_exists):
     if type(gain) not in (int, float) or not 0 < gain <= 1:
         raise ProjectError("Audio gain must be greater than 0 and at most 1.")
     if not isinstance(wav, str) or wav not in checked:
-        validate_wav(root, wav)
+        try:
+            validate_wav(root, wav)
+        except FileNotFoundError as error:
+            # Expose the portable authored path in preflight, not the
+            # machine-specific filesystem name of the missing component.
+            raise _CueWavError(wav, "Referenced PCM WAV is missing.") from error
+        except (OSError, ValueError) as error:
+            if isinstance(wav, str) and _FILE.fullmatch(wav):
+                raise _CueWavError(wav, str(error)) from error
+            raise
         checked.add(wav)
     return {**row, "gain": float(gain)}
 
@@ -116,14 +131,55 @@ def _document(root):
     return cues
 
 
-def _validated(root, entries, zones, objects, transitions=None, describe=None):
+def _cue_issue(row, error):
+    is_wave = isinstance(error, _CueWavError)
+    issue = {"object": None, "resource": error.resource if is_wave else AUDIO_PATH,
+             "detail": str(error), "kind": "audio-wav" if is_wave else "audio-cue"}
+    if isinstance(row, dict):
+        category, target, phase = cue_key(row)
+        if isinstance(target, str) and BASENAME.fullmatch(target):
+            if category == "clip":
+                issue["object"] = target
+                if isinstance(phase, str) and _EVENT.fullmatch(phase):
+                    issue["event"] = phase
+            else:
+                issue["trigger"] = target
+                if phase in ("enter", "exit"):
+                    issue["phase"] = phase
+    return issue
+
+
+def _validated(root, entries, zones, objects, transitions=None, describe=None, *, issues=None):
     modes = {zone["id"]: zone["mode"] for zone in zones}
     checked = set()
     event_exists = _event_resolver(root, zones, objects, transitions, describe)
-    result = tuple(sorted((parse_cue(root, row, modes, checked, event_exists) for row in entries), key=cue_key))
-    if len({cue_key(cue) for cue in result}) != len(result):
-        raise ProjectError("An object event or trigger edge may have only one matching audio cue.")
+    parsed = []
+    for row in entries:
+        try:
+            parsed.append(parse_cue(root, row, modes, checked, event_exists))
+        except (OSError, ValueError, KeyError, TypeError) as error:
+            if issues is None:
+                raise
+            issues.append(_cue_issue(row, error))
+    # One strict validator drives both packaging and the read-only report.
+    # A bad cue must not hide an independent problem on another binding.
+    result = tuple(sorted(parsed, key=cue_key))
+    seen = set()
+    for cue in result:
+        key = cue_key(cue)
+        if key in seen:
+            error = ProjectError("An object event or trigger edge may have only one matching audio cue.")
+            if issues is None:
+                raise error
+            issues.append(_cue_issue(cue, error))
+        seen.add(key)
     return result
+
+
+def scene_audio_issues(root, zones, objects=()):
+    issues = []
+    _validated(root, _document(root), zones, objects, issues=issues)
+    return issues
 
 
 def read_scene_audio(root, zones, objects=(), *, transitions=None, describe=None):

@@ -474,6 +474,17 @@ independent voices alone; changing clip state is not a stop command.
 Older editor versions reject the new kind rather than dropping it silently.
 See \`reference-clip-audio/README.md\` for the original first-party example.
 
+Use `check-scene PROJECT` before launch or build when audio vanishes. It
+lists each bad PCM dependency with the actual resource path and its owning
+object/event or trigger/phase. Launch and export apply the same check and do
+not create a runnable copy while those references are unresolved. To change
+a single missing binding, use its existing `configure-clip-audio PROJECT OBJECT
+EVENT --wav resource/sounds/replacement.wav --gain 0.4 --replace-existing`
+or `configure-scene-audio PROJECT TRIGGER enter --wav
+resource/sounds/replacement.wav --gain 0.4 --replace-existing`, using the actual
+phase and intended gain. The author supplies the validated replacement WAV;
+preflight neither rewrites the project nor invents a fallback sound.
+
 ### Stock Interact toggle volumes
 
 Use \`configure-trigger PROJECT gate-control --cue gate-control --min X Y Z --max X Y Z --use-toggle\`

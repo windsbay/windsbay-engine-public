@@ -175,10 +175,17 @@ def outside(project, output):
 
 
 def launch(project, release, launcher, instance, diagnostic=False, *, adapter="hardware"):
+    return _launch(project, release, launcher, instance, diagnostic, adapter=adapter)
+
+
+def _launch(project, release, launcher, instance, diagnostic, *, adapter, saved_preview=False):
     if adapter not in ("hardware", "warp") or not diagnostic and adapter != "hardware":
         raise ProjectError("WARP доступен только в явно запрошенной диагностике D3D11.")
     if os.name != "nt":
         raise ProjectError("Запуск Direct3D 11 доступен на Windows.")
+    # Use the same read-only resource gate as export, against the exact
+    # authored selection before a staging directory or runtime is created.
+    require_preflight(scene_preflight(project), operation="запуском")
     if scene_uses_pair_checkpoint(project):
         raise ProjectError("Native pair checkpoints require a paired export and ordinary restored launcher.")
     instance = outside(project, instance)
@@ -193,6 +200,11 @@ def launch(project, release, launcher, instance, diagnostic=False, *, adapter="h
     shell = shutil.which("pwsh")
     if not shell:
         raise ProjectError("PowerShell 7.4+ не найден")
+    preview_parent = None
+    if saved_preview:
+        require_plain(instance, directory=True)
+        preview_parent = Path(tempfile.mkdtemp(prefix=f"{project.id}-preview-", dir=instance))
+        instance = preview_parent / "runtime"
     require_plain(instance.parent, directory=True)
     with tempfile.TemporaryDirectory(prefix="windsbay-preview-", dir=instance.parent) as temp:
         stage = Path(temp) / "project"
@@ -240,6 +252,8 @@ def launch(project, release, launcher, instance, diagnostic=False, *, adapter="h
         flags = subprocess.CREATE_NO_WINDOW
     process = subprocess.Popen([details["Executable"]], cwd=scene, env=environment,
                                creationflags=flags)
+    if preview_parent is not None:
+        details["PreviewDirectory"] = str(preview_parent)
     return process, details
 
 
@@ -251,11 +265,8 @@ def launch_saved_preview(project, release, launcher, parent, diagnostic=False, *
     saved = Project(project.root)
     if saved.saved_data != project.saved_data:
         raise ProjectError("Файл сцены изменился вне редактора. Открой проект заново.")
-    parent = outside(saved, parent)
-    require_plain(parent, directory=True)
-    run = Path(tempfile.mkdtemp(prefix=f"{saved.id}-preview-", dir=parent))
-    process, details = launch(saved, release, launcher, run / "runtime", diagnostic, adapter=adapter)
-    details["PreviewDirectory"] = str(run)
+    process, details = _launch(saved, release, launcher, parent, diagnostic,
+                               adapter=adapter, saved_preview=True)
     details["SavedSceneSHA256"] = (hashlib.sha256(saved.saved_data).hexdigest()
                                    if saved.saved_data is not None else None)
     return process, details

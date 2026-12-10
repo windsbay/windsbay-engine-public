@@ -24,7 +24,7 @@ from runtime_viewport import RuntimeViewport
 from resource_usage import asset_usage, binding_location
 from scene_bindings import binding_path, build_bindings, descriptors
 from session_recovery import SessionRecovery
-from scene_preflight import scene_preflight
+from scene_preflight import scene_issue_owner, scene_preflight
 from services import TEMPLATE, export, launch, launch_saved_preview, runtime_readiness
 
 
@@ -545,7 +545,7 @@ class SceneReportDialog(simpledialog.Dialog):
         rows = ttk.Frame(master)
         rows.pack(fill="both", expand=True)
         self.rows = ttk.Treeview(rows, columns=("owner", "resource"), show="headings", selectmode="browse", height=10)
-        self.rows.heading("owner", text="Объект")
+        self.rows.heading("owner", text="Привязка")
         self.rows.heading("resource", text="Ресурс")
         self.rows.column("owner", width=150, stretch=False)
         self.rows.column("resource", width=390)
@@ -554,7 +554,7 @@ class SceneReportDialog(simpledialog.Dialog):
         self.rows.pack(side="left", fill="both", expand=True)
         scroll.pack(side="right", fill="y")
         for i, issue in enumerate(self.issues):
-            self.rows.insert("", "end", iid=str(i), values=(issue.get("displayObject") or issue["object"] or "Проект", issue["resource"]))
+            self.rows.insert("", "end", iid=str(i), values=(scene_issue_owner(issue), issue["resource"]))
         self.details = tk.StringVar()
         ttk.Label(master, textvariable=self.details, wraplength=535, justify="left").pack(anchor="w", pady=(8, 0))
         self.rows.bind("<<TreeviewSelect>>", self.show_issue)
@@ -581,7 +581,7 @@ class SceneReportDialog(simpledialog.Dialog):
     def show_issue(self, _event=None):
         issue = self.selected_issue()
         if issue:
-            self.details.set(f'{issue["resource"]}\n{issue["detail"]}')
+            self.details.set(f'{scene_issue_owner(issue)}\n{issue["resource"]}\n{issue["detail"]}')
         else:
             self.details.set("")
         self.jump.configure(state="normal" if issue and issue["object"] else "disabled")
