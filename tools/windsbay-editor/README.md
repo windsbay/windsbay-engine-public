@@ -826,6 +826,21 @@ skeletal crossfade or a general transition graph. No newer executable is
 needed: the unchanged native script VM executes the materialized script.
 Older editors reject the optional descriptor row, not silently loop it.
 
+## Review and set a project texture quality
+
+    python -B editor.py texture-quality PROJECT low --dry-run
+    python -B editor.py texture-quality PROJECT low
+
+The review lists the current/requested DDS, image dimensions, FX technique
+and exact generated GM alias per affected saved placement/model. It includes
+bound clip frames, alternate clips and the supported far LOD model. No files
+are written on review. Applying performs the same checks before updating
+only the project INI; an invalid bound v1 diffuse dependency refuses the
+switch instead of saving a project preference that cannot be staged.
+Scenes without diffuse bindings keep the previous INI-only behavior.
+A report is a staging projection, not a graphics measurement; the setting
+is applied on the next preview/export, not to an already-running window.
+
 ## Rename a static placement in an independent scene copy
 
     python -B editor.py fork-renamed-placement PROJECT old-id new-id NEW_DIRECTORY --dry-run

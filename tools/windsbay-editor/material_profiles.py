@@ -44,16 +44,24 @@ def texture_quality(root):
     return values[0] if values else "high"
 
 
-def set_texture_quality(project, chosen):
-    from project_model import locked_project, replace_bytes
+def set_texture_quality(project, chosen, *, dry_run=False):
+    from contextlib import nullcontext
+    from project_model import SCENE, locked_project, replace_bytes
+    from quality_preflight import quality_projection
 
     project.require_editable()
     if chosen not in {"low","high"}:
         raise ProjectError("Texture quality must be low or high")
     path=project.root/"engine.ini"
-    with locked_project(project.root):
-        texture_quality(project.root)  # Reject ambiguous profiles, never silently resolve them.
+    with nullcontext() if dry_run else locked_project(project.root):
         data=path.read_bytes()
+        current=texture_quality(project.root)  # Reject ambiguous profiles.
+        affected=quality_projection(project, current, chosen)
+        if path.read_bytes() != data or (affected and (
+                project.dirty or (project.root/SCENE).read_bytes() != project.saved_data)):
+            raise ProjectError("Saved scene or texture quality changed; reopen before setting quality.")
+        if dry_run:
+            return dict(textureQuality=chosen, currentQuality=current, saved=False, affected=affected)
         encoding="utf-8-sig" if data.startswith(b"\xef\xbb\xbf") else "utf-8"
         text=data.decode(encoding)
         separator="\r\n" if "\r\n" in text else "\n"
@@ -71,7 +79,7 @@ def set_texture_quality(project, chosen):
         updated="".join(rows).encode(encoding)
         if updated!=data:
             replace_bytes(path,updated)
-    return {"textureQuality": chosen}
+    return dict(textureQuality=chosen, currentQuality=current, saved=updated!=data, affected=affected)
 
 
 def measure_diffuse(root, profile, relative, *, alpha_mask=False):
@@ -172,6 +180,12 @@ def remap_gm(data,texture):
             data[names_begin:textures_begin]+ref+data[textures_begin:indices_end]+ref+mats+data[mats_end:])
 
 
+def material_alias(key, quality, texture, content):
+    # Different source geometry after a reimport gets a new alias.
+    identity=("\0".join((*key,quality,texture))).encode("ascii")+b"\0"+hashlib.sha256(content).digest()
+    return "wb_mtl_"+hashlib.sha256(identity).hexdigest()[:26], remap_gm(content,texture)
+
+
 def selected_aliases(root,destination,objects, *, describe=None):
     # Import locally to avoid project_model/scene_bindings import cycles.
     from scene_bindings import descriptors
@@ -197,11 +211,8 @@ def selected_aliases(root,destination,objects, *, describe=None):
             original=root/"resource/models"/f"{model}.gm"
             require_plain(original)
             content=original.read_bytes()
-            # Different source geometry after a reimport gets a new alias.
-            identity=("\0".join((*key,quality,chosen))).encode("ascii")+b"\0"+hashlib.sha256(content).digest()
-            alias="wb_mtl_"+hashlib.sha256(identity).hexdigest()[:26]
+            alias,baked=material_alias(key,quality,chosen,content)
             target=destination/"resource/models"/f"{alias}.gm"
-            baked=remap_gm(content,chosen)
             if target.exists():
                 # Exported projects remain editable and can be re-exported.
                 require_plain(target)

@@ -249,6 +249,7 @@ def main(argv=None):
     quality = sub.add_parser("texture-quality", help="выбрать разрешение текстур в сборке и предпросмотре")
     quality.add_argument("project", type=Path)
     quality.add_argument("mode", choices=("low", "high"))
+    quality.add_argument("--dry-run", action="store_true", help="Report projected DDS and GM aliases without writing")
     actor = sub.add_parser("configure-npc", help="настроить патруль и взаимодействие клипа")
     actor.add_argument("project", type=Path)
     actor.add_argument("clip")
@@ -693,7 +694,7 @@ def main(argv=None):
                 result = update_material(project, options.id, options.fx, options.technique, options.low, options.high,
                                          dry_run=options.dry_run, expected_plan=options.expected_plan_sha256)
             elif command == "texture-quality":
-                result = set_texture_quality(project, options.mode)
+                result = set_texture_quality(project, options.mode, dry_run=options.dry_run)
             elif command == "configure-npc":
                 config = dict(radius=options.radius,cue=options.cue)
                 if options.waypoint is not None:
