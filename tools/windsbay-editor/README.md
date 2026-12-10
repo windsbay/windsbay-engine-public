@@ -416,6 +416,20 @@ first-party reference-scene-pair can be built with alternate layouts and
 these bindings without changing either layout or extension.
 
 
+### Inventory a PCM candidate before qualification
+
+    python -B -X utf8 editor.py pcm-inventory "C:/build/Release/engine.exe" "C:/local/cache/allocator/bin" --viewer "C:/build/Release/windsbay-d3d11-viewer.exe"
+
+This read-only inspection uses existing paths in place. It reports raw
+hashes, ordinary and delayed imports, and the engine-to-allocator import
+chain; the optional D3D11 viewer is reported separately from the runtime.
+The bounded Windows/CRT classification is not a list of files to copy.
+FMOD, unknown PE imports, non-matching allocator bytes and any missing
+selected member fail the inspection. It does not inspect the complete
+filesystem/package, static or header-only dependencies, or libraries
+loaded dynamically outside the PE tables. The JSON is not a packaging
+opinion: this command neither evaluates nor changes release eligibility.
+
 ### Check Windows release inputs before packaging
 
     python -B -X utf8 editor.py --release "C:/build/Release" --launcher "C:/build/Start WindsBay Project.ps1" release-check --tool "C:/build/windsbay-d3d11-viewer.exe" --project "C:/authoring/SavedScene"

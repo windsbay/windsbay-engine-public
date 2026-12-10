@@ -398,6 +398,10 @@ def main(argv=None):
     check_release.add_argument("--tool", type=Path, action="append", default=[],
                                help="additional explicit x64 PE file to audit; repeat for its sidecar binaries")
     check_release.add_argument("--project", type=Path, help="also check a selected saved scene and its runtime requirements")
+    inventory = sub.add_parser("pcm-inventory", help="Inventory explicit PCM PE files without packaging or qualifying them")
+    inventory.add_argument("engine", type=Path, help="existing engine.exe; read in place")
+    inventory.add_argument("allocator_directory", type=Path, help="existing directory for the two pinned allocator files")
+    inventory.add_argument("--viewer", type=Path, help="optional existing WindsBay D3D11 viewer, separate from runtime")
     options = parser.parse_args(argv)
     try:
         command = options.command or "gui"
@@ -409,7 +413,10 @@ def main(argv=None):
             result = runtime_readiness(options.release, options.launcher)
             print(json.dumps(result, ensure_ascii=False, indent=2))
             return 0 if result["ready"] else 1
-        if command == "release-check":
+        if command == "pcm-inventory":
+            from pcm_inventory import pcm_inventory
+            result = pcm_inventory(options.engine, options.allocator_directory, options.viewer)
+        elif command == "release-check":
             from release_readiness import release_check
             result = release_check(options.release, options.launcher, options.tool, options.project)
         elif command == "verify-export":
