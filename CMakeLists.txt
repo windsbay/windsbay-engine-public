@@ -18,6 +18,24 @@ if (NOT WIN32)
     option(STORM_MESA_NINE "Use Gallium Nine from Mesa for native D3D9 API" OFF)
 endif()
 
+option(WINDSBAY_MSVC_RELEASE_REPRO "Enable the tested deterministic MSVC x64 PCM Release profile" OFF)
+if (WINDSBAY_MSVC_RELEASE_REPRO)
+    if (NOT WIN32 OR NOT CMAKE_C_COMPILER_ID STREQUAL "MSVC" OR NOT CMAKE_CXX_COMPILER_ID STREQUAL "MSVC"
+        OR NOT CMAKE_C_COMPILER_VERSION VERSION_EQUAL "19.44.35228"
+        OR NOT CMAKE_CXX_COMPILER_VERSION VERSION_EQUAL "19.44.35228"
+        OR NOT CMAKE_C_COMPILER_ARCHITECTURE_ID STREQUAL "x64"
+        OR NOT CMAKE_CXX_COMPILER_ARCHITECTURE_ID STREQUAL "x64"
+        OR NOT CMAKE_SIZEOF_VOID_P EQUAL 8 OR NOT WINDSBAY_WINDOWS_PCM_AUDIO)
+        message(FATAL_ERROR "The reproducibility profile requires the measured MSVC 19.44.35228 Windows x64 PCM toolchain.")
+    endif()
+    # Scope the known experimental /d1trimfile to the tested compiler. Keep
+    # source-relative diagnostic filenames, not checkout-dependent absolute paths.
+    string(REPLACE "/" "\\" _wb_native_root "${CMAKE_CURRENT_SOURCE_DIR}")
+    add_compile_options(
+        "$<$<AND:$<CONFIG:Release>,$<COMPILE_LANGUAGE:C,CXX>>:/Brepro>"
+        "$<$<AND:$<CONFIG:Release>,$<COMPILE_LANGUAGE:C,CXX>>:/d1trimfile:${_wb_native_root}\\>")
+endif()
+
 ### Set up output paths
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY_RELEASE ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/Release)
@@ -73,4 +91,15 @@ set(HEADER_FILE_EXTENSIONS "*.h" "*.hpp" CACHE STRING "File extensions for heade
 ###
 
 add_subdirectory(src)
+if (WINDSBAY_MSVC_RELEASE_REPRO)
+    foreach (_wb_target IN ITEMS engine windsbay-d3d11-viewer util-test xinterface-test)
+        if (TARGET ${_wb_target})
+            # Keep full debug output, but embed its stable basename in the PE.
+            target_link_options(${_wb_target} PRIVATE
+                "$<$<CONFIG:Release>:/Brepro>"
+                "$<$<CONFIG:Release>:/PDBALTPATH:$<TARGET_PDB_FILE_NAME:${_wb_target}>>")
+        endif()
+    endforeach()
+endif()
+
 set_property(DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR} PROPERTY VS_STARTUP_PROJECT engine)
