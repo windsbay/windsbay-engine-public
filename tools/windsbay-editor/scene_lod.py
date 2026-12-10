@@ -1,4 +1,5 @@
 """One optional, render-only LOD binding for the stock native scene."""
+from dataclasses import replace
 import math
 from pathlib import Path
 
@@ -29,8 +30,8 @@ def _validate(root, doc, objects, *, actions=None, npc=None):
     if len(found) != 1:
         raise ProjectError("LOD target must be an existing exact scene object.")
     index, obj = found[0]
-    if obj.clip or obj.material or obj.scale != 1 or obj.model.casefold() == doc["farModel"].casefold():
-        raise ProjectError("LOD needs distinct GM models and a unit-scale static unbound object.")
+    if obj.clip or obj.scale != 1 or obj.model.casefold() == doc["farModel"].casefold():
+        raise ProjectError("LOD needs distinct GM models and a unit-scale static object without a clip.")
     from scene_triggers import read_scene_triggers
     from scene_actions import read_scene_actions
     from npc_scene_actions import read_npc_actions
@@ -66,6 +67,20 @@ def _validate(root, doc, objects, *, actions=None, npc=None):
         counts.append(meta["triangles"])
     if not 0 < counts[1] < counts[0]:
         raise ProjectError("The distant model must have fewer triangles than its near model.")
+    if obj.material:
+        # Keep the original unbound workflow and allow only the same proven
+        # native v1 diffuse contract on both static render geometries.
+        from material_profiles import remap_gm
+        from scene_bindings import binding_path, validate_material_definition
+        data = read_json(root / binding_path("material", obj.material))[0]
+        _, diffuse, _, _ = validate_material_definition(root, obj.material, data)
+        if diffuse is None:
+            raise ProjectError("A material-bound LOD requires a native v1 Low/High diffuse material.")
+        for model in (obj.model, doc["farModel"]):
+            path = root / model_path(model)
+            if path.stat().st_size > 64 * 1024 * 1024:
+                raise ProjectError(f"Invalid GM size for material LOD alias: {model}")
+            remap_gm(path.read_bytes(), diffuse["low"])
     return doc,index,obj,tuple(counts)
 
 
@@ -104,13 +119,20 @@ def configure_lod(project, doc):
     return {"enabled":True,"descriptor":doc,"triangles":{"near":counts[0],"far":counts[1]}}
 
 
-def lod_calls(binding):
+def lod_material_proxy(binding):
+    doc, _, obj, _ = binding
+    return replace(obj, model=doc["farModel"]) if obj.material else None
+
+
+def lod_calls(binding, aliases, describe):
     doc,index,obj,(near,far)=binding
     enter=doc["distance"]+doc["hysteresis"]
     leave=doc["distance"]-doc["hysteresis"]
     args = ", ".join(f"{n:.8f}" for n in (obj.x,obj.y,obj.z,math.radians(obj.yaw),enter*enter,leave*leave))
+    model = aliases.get((obj.material, doc["farModel"]), doc["farModel"])
+    technique = describe(obj)[0] if obj.material else "WindsBayQuay"
     return [
-        f'    WBEditorBindLod({index}, "{obj.id}", "{doc["farModel"]}", {args}, {near}, {far});',
+        f'    WBEditorBindLod({index}, "{obj.id}", "{model}", {args}, {near}, {far}, "{technique}");',
         '    SetEventHandler("frame", "WBEditorTickLod", 0);',
     ]
 
@@ -129,7 +151,7 @@ float wbLodOuter2;
 float wbLodInner2;
 
 void WBEditorBindLod(int index, string id, string model, float x, float y, float z,
-    float yaw, float outer2, float inner2, int nearTriangles, int farTriangles)
+    float yaw, float outer2, float inner2, int nearTriangles, int farTriangles, string technique)
 {
     float c;
     float s;
@@ -144,7 +166,7 @@ void WBEditorBindLod(int index, string id, string model, float x, float y, float
         Trace("WB_EDITOR_LOD unavailable id=" + id + " keep=near");
         return;
     }
-    SendMessage(&wbLodFar, "ls", 20510, "WindsBayQuay");
+    SendMessage(&wbLodFar, "ls", 20510, technique);
     c = cos(yaw);
     s = sin(yaw);
     SendMessage(&wbLodFar, "lffffffffffff", 20506, x, y, z,

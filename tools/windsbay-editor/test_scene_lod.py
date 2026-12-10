@@ -98,6 +98,100 @@ class NativeLod(unittest.TestCase):
         self.assertIsNotNone(read_lod(self.root,self.project.objects))
 
 
+def bind_lod_material(project):
+    from material_profiles import create_material
+    import struct
+
+    root = project.root
+    (root/"resource/textures").mkdir()
+    fx = "resource/techniques/tower.fx"
+    (root/fx).write_bytes(b"technique WindsBayMask50 { pass Surface { ZEnable = true; ZWriteEnable = true; } }")
+    for quality, size, rgb565 in (("low", 8, 0x07e0), ("high", 16, 0xf800)):
+        header = [0] * 32
+        header[0:6] = [0x20534444, 124, 0x81007, size, size, (size//4)**2*16]
+        header[19], header[20], header[21], header[27] = 32, 4, 0x35545844, 0x1000
+        block = bytes((255, 0)) + bytes(6) + struct.pack("<HHI", rgb565, 0, 0)
+        (root/f"resource/textures/tower-{quality}.dds").write_bytes(
+            struct.pack("<32I", *header) + block * (size//4)**2)
+    create_material(project, "tower", fx, "WindsBayMask50",
+                    "resource/textures/tower-low.dds", "resource/textures/tower-high.dds")
+    project.bind("tower", material="tower")
+    project.save()
+
+
+class MaterialLod(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        self.project = fixture(self.root/"source")
+        bind_lod_material(self.project)
+
+    def test_existing_lod_and_material_create_two_staged_aliases(self):
+        from material_profiles import set_texture_quality
+        from resource_index import gm_info
+        import re
+
+        source = self.project.root
+        before = {p: p.read_bytes() for p in source.rglob("*") if p.is_file()}
+        configure_lod(self.project, row())
+        self.assertTrue(scene_preflight(Project(source))["ok"])
+        self.assertEqual({p: p.read_bytes() for p in before}, before)
+        qualities = []
+        for quality in ("low", "high"):
+            set_texture_quality(self.project, quality)
+            stage = self.root/quality
+            Project(source).materialize(stage)
+            manifests = set(read_json(stage/MANIFEST)[0]["requiredResources"])
+            aliases = sorted((stage/"resource/models").glob("wb_mtl_*.gm"))
+            self.assertEqual(len(aliases), 2)
+            models = {gm_info(p)[1]["triangles"]: p for p in aliases}
+            self.assertEqual(set(models), {2, 6})
+            for p in aliases:
+                self.assertIn(f"resource/models/{p.name}", manifests)
+                self.assertIn(f"resource/textures/tower-{quality}.dds", gm_info(p)[0])
+            self.assertTrue({"resource/textures/tower-low.dds", "resource/textures/tower-high.dds",
+                             "resource/techniques/tower.fx", "resource/models/tower_far.gm"} <= manifests)
+            script = (stage/"program/editor_objects.c").read_text(encoding="ascii")
+            self.assertRegex(script, rf'EditorSpawn\("tower", "{models[6].stem}"')
+            self.assertRegex(script, rf'WBEditorBindLod\(0, "tower", "{models[2].stem}".*"WindsBayMask50"\);')
+            qualities.append({p.stem for p in aliases})
+        self.assertFalse(qualities[0] & qualities[1])
+
+    def test_invalid_fallback_texture_and_non_diffuse_preserve_lod(self):
+        source = self.project.root
+        configure_lod(self.project, row())
+        lod = source/LOD_PATH
+        old = lod.read_bytes()
+        from material_profiles import set_texture_quality
+        set_texture_quality(self.project, "low")
+        dds = source/"resource/textures/tower-high.dds"
+        raw = dds.read_bytes()
+        dds.write_bytes(raw[:-1])
+        with self.assertRaises(ProjectError):
+            configure_lod(self.project, row(distance=12))
+        self.assertEqual(lod.read_bytes(), old)
+        dds.write_bytes(raw)
+        from project_model import json_bytes
+        target = source/"resource/materials/tower.material.json"
+        doc = read_json(target)[0]
+        del doc["diffuse"]
+        doc["technique"] = "Basic"
+        fx = source/doc["resource"]
+        fx.write_bytes(b"technique Basic { pass Surface { ZEnable = true; } }")
+        target.write_bytes(json_bytes(doc))
+        with self.assertRaisesRegex(ProjectError, "requires a native v1 Low/High"):
+            configure_lod(self.project, row(distance=12))
+        self.assertEqual(lod.read_bytes(), old)
+
+    def test_scaled_material_placement_still_rejected(self):
+        from dataclasses import replace
+        from scene_lod import _validate
+        item = self.project.find("tower")
+        with self.assertRaisesRegex(ProjectError, "unit-scale"):
+            _validate(self.project.root, row(), [replace(item, scale=2)])
+
+
 if __name__=="__main__":
     unittest.main()
 

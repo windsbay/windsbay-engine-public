@@ -542,6 +542,17 @@ script API, so also remove the project script calls when removing its final
 condition. Stock static paired exports still exclude the action/trigger sidecars.
 Signal Supply projects a verified existing quest state into the flag.
 
+### Use one diffuse material across a stock static near/far LOD
+
+Create and bind a native v1 Low/High diffuse material on a saved, unit-scale
+static placement, then run the existing `configure-scene-lod` command with a
+distinct lower-triangle far GM. Both geometries use the same validated FX
+technique and the active texture quality. The editor checks both DDS variants
+and both GM aliases; generated aliases live only in isolated launch staging.
+No source GM, DDS, material, or scene placement changes when configuring LOD.
+The distant geometry remains render-only. Clips, moved objects, custom scripts
+and non-diffuse material descriptors remain unsupported for this workflow.
+
 ### Native alpha-cutout materials
 
 Use the existing material authoring/binding flow with the exact reserved

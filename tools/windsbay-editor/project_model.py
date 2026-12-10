@@ -827,6 +827,7 @@ class Project:
         from scene_actions import compile_scene_action_runtime, read_scene_actions, scene_action_calls
         from scene_audio import compile_audio_runtime, audio_script_calls, read_scene_audio
         from scene_lod import LOD_RUNTIME, lod_calls, read_lod
+        from scene_bindings import staged_descriptions
         from scene_clip_transitions import read_rows as animation_transition_rows
         from npc_scene_actions import read_npc_actions
         from scene_triggers import compile_trigger_runtime, read_scene_triggers, read_trigger_observer, trigger_script_calls, validate_use_context
@@ -867,7 +868,7 @@ class Project:
         lod = read_lod(native_root, self.objects, actions=actions, npc=npc_actions)
         if lod:
             helper.append(LOD_RUNTIME)
-            calls.extend(lod_calls(lod))
+            calls.extend(lod_calls(lod, aliases, describe or staged_descriptions(native_root)))
         calls.extend(scene_action_calls(actions, self.objects, npc_actions))
         if audio_cues:
             helper.append(compile_audio_runtime(audio_cues))
@@ -919,7 +920,7 @@ class Project:
             from scene_lighting import apply_staged_lighting
             from scene_camera import apply_staged_start_camera
             from scene_input import apply_staged_input
-            from scene_lod import LOD_PATH, model_path, read_lod
+            from scene_lod import LOD_PATH, lod_material_proxy, model_path, read_lod
 
             apply_staged_lighting(destination)
             apply_staged_start_camera(destination)
@@ -933,6 +934,9 @@ class Project:
             describe = staged_descriptions(destination)
             transitions = resolve_transitions(destination, self.objects, describe=describe)
             placements = [*self.objects, *(item for _, item in transitions.values())]
+            lod = read_lod(destination, self.objects)
+            if lod and (proxy := lod_material_proxy(lod)):
+                placements.append(proxy)
             aliases = selected_aliases(destination, destination, placements, describe=describe)
             bindings = build_bindings(destination, self.objects, aliases, describe=describe, transitions=transitions)
             (destination / SCENE).write_bytes(json_bytes(self.scene_data()))
@@ -953,7 +957,7 @@ class Project:
             models = {item.model for item in self.objects} | set(aliases.values())
             required = self.required | bindings[1] | {f"resource/models/{name}.gm" for name in models}
             required |= audio_dependencies(read_scene_audio(destination, triggers, self.objects, transitions=transitions, describe=describe))
-            if lod := read_lod(destination, self.objects):
+            if lod:
                 required.update((LOD_PATH, model_path(lod[0]["farModel"])))
             # Derive texture closure from the staged GM files, including declared script
             # models, clip frames and generated aliases; a ZIP alone cannot prove these links.
