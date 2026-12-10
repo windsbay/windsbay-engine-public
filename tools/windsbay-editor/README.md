@@ -542,6 +542,22 @@ script API, so also remove the project script calls when removing its final
 condition. Stock static paired exports still exclude the action/trigger sidecars.
 Signal Supply projects a verified existing quest state into the flag.
 
+### Author a new planar BSP wall or floor
+
+    python -B -X utf8 editor.py create-bsp-panel PROJECT wall-panel --plane wall --width 2 --length 1.5
+    python -B -X utf8 editor.py add PROJECT wall-placement wall-panel --position 0 0 0
+    python -B -X utf8 editor.py inspect-scene-bsp PROJECT --require wall-placement
+
+The command adds one original, untextured native GM in the project's existing
+model directory, not a scene placement. It never replaces a same-name model
+(including case variants). The wall starts at local Y=0, rises to length at Z=0
+and is centered along X; a floor is centered on X/Z at Y=0, with its depth set
+by length. Allowed extents are 0.1-50 native units; a standard wall uses +Z
+normal and a floor +Y. For the verified workflow, place at unit scale using
+stock Add/Transform. Render and collision triangles share the same vertices.
+This is the existing stock planar leaf profile, not a BSP baker for imported
+models, controller, solid volume, dynamic-body system or physics tuning tool.
+
 ### Inspect saved BSP providers before using a stock scene
 
     python -B -X utf8 editor.py inspect-scene-bsp PROJECT --require gate

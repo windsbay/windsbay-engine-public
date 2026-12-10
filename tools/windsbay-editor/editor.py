@@ -214,6 +214,12 @@ def main(argv=None):
                            metavar=("PREFIX","X","Y","Z","YAW","SCALE"),
                            help="Add an explicit pose for the same group; all instances are saved together")
     placement.add_argument("--dry-run", action="store_true", help="Report every new object without saving")
+    panel = sub.add_parser("create-bsp-panel", help="Author a wall or floor GM with a planar BSP leaf")
+    panel.add_argument("project", type=Path)
+    panel.add_argument("id")
+    panel.add_argument("--plane", choices=("wall","floor"), required=True)
+    panel.add_argument("--width", type=float, required=True, help="Local X extent, in engine units")
+    panel.add_argument("--length", type=float, required=True, help="Height for a wall, depth for a floor")
     material = sub.add_parser("create-material", help="Author a native v1 diffuse material from project DDS and FX resources")
     material.add_argument("project", type=Path)
     material.add_argument("id")
@@ -633,6 +639,9 @@ def main(argv=None):
                 if not options.dry_run:
                     project.save()
                 result = {"objects": [item.as_data() for item in placed]}
+            elif command == "create-bsp-panel":
+                from bsp_panel_authoring import create_bsp_panel
+                result = create_bsp_panel(project, options.id, options.plane, options.width, options.length)
             elif command == "create-material":
                 from material_profiles import create_material
                 result = create_material(project, options.id, options.fx, options.technique, options.low, options.high)
