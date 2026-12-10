@@ -717,3 +717,37 @@ only the scene JSON in the fork omits the selected placement. Profiles,
 recovery drafts, binaries, custom scripts/extensions and other top-level files
 are not copied. This is a local stock-project workflow, bounded to 4096 files
 and 512 MiB. Verify the fork through the existing Windows preview workflow.
+
+## Exact local provenance review for a guarded PCM ZIP
+
+    python -B editor.py verify-release-provenance EXPORT.zip --sha256 ARCHIVE_SHA
+    python -B editor.py verify-release-provenance EXPORT.zip --sha256 ARCHIVE_SHA --evidence CONTRACT.json --evidence-sha256 CONTRACT_SHA --evidence-directory LOCAL_DIR
+
+Provide independent pins from the reviewer, not hashes copied from the ZIP.
+The read-only command verifies the existing technical manifest, recomputes
+ordinary and delayed PE dependencies and reports missing, mismatched or
+unverified release evidence. No input is mounted, extracted, executed, fetched,
+edited or published. Exit 1 means evidence gaps; exit 2 means invalid scope,
+archive or contract. Exit 0 means only evidence complete for human review.
+
+Contract v1 fields: `provenanceSchemaVersion: 1`, `archiveSha256`, `runtime`
+(exact name-to-SHA mapping for the three runtime PE members), `linkEvidence`
+(null or a local `{file, sha256}` link receipt), and `components`. Link
+receipt fields: `engineSha256` for exactly the bundled engine and `inputs`
+(the component-to-role mapping reported by this measured profile, restricted
+to static-link, compiled-header and import-library-and-dll).
+
+Component IDs: windsbay-storm, sdl, zlib, spdlog, fmt, sentry-native,
+fast-float, mimalloc and mimalloc-redirect. Each component record has
+`notices` (archive member-to-SHA mapping) and `sourceEvidence`
+(null or a local `{file, sha256, revision}`). Bind engine license to
+LICENSE.txt; additional notice paths are direct `notices/*.txt`. Provide
+nonempty local source artifacts or reviewed source receipts, not an already
+compiled DLL. File names refer only to plain files immediately inside the
+specified local evidence directory.
+
+This verifies evidence references and bytes, not whether the evidence is
+truthful, legally sufficient, or a full corresponding-source package. A
+prebuilt redirect DLL or its upstream blob does not establish source
+correspondence. Windows-provided imports are reported separately. The command
+does not change approvals, runtime pins, the packager or release eligibility.

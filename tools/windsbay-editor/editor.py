@@ -434,6 +434,12 @@ def main(argv=None):
     inventory.add_argument("engine", type=Path, help="existing engine.exe; read in place")
     inventory.add_argument("allocator_directory", type=Path, help="existing directory for the two pinned allocator files")
     inventory.add_argument("--viewer", type=Path, help="optional existing WindsBay D3D11 viewer, separate from runtime")
+    provenance = sub.add_parser("verify-release-provenance", help="Review exact PCM archive notices and local source evidence without releasing")
+    provenance.add_argument("archive", type=Path)
+    provenance.add_argument("--sha256", required=True, help="independent SHA-256 of the entire archive")
+    provenance.add_argument("--evidence", type=Path)
+    provenance.add_argument("--evidence-sha256")
+    provenance.add_argument("--evidence-directory", type=Path)
     options = parser.parse_args(argv)
     try:
         command = options.command or "gui"
@@ -448,6 +454,10 @@ def main(argv=None):
         if command == "pcm-inventory":
             from pcm_inventory import pcm_inventory
             result = pcm_inventory(options.engine, options.allocator_directory, options.viewer)
+        elif command == "verify-release-provenance":
+            from release_provenance import release_provenance
+            result = release_provenance(options.archive, options.sha256, evidence=options.evidence,
+                                        evidence_pin=options.evidence_sha256, evidence_root=options.evidence_directory)
         elif command == "release-check":
             from release_readiness import release_check
             result = release_check(options.release, options.launcher, options.tool, options.project)
