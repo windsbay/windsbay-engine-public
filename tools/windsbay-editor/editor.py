@@ -380,6 +380,9 @@ def main(argv=None):
     bound = sub.add_parser("object-resources", help="проверить фактические ресурсы объекта")
     bound.add_argument("project", type=Path)
     bound.add_argument("id")
+    compare = sub.add_parser("compare-scene-resources", help="Compare the bound resources of two saved scenes without changing them")
+    compare.add_argument("project", type=Path, help="source authored project")
+    compare.add_argument("target", type=Path, help="separate target authored project")
     recovery = sub.add_parser("recover-scene", help="Inspect or safely fork a validated unsaved editor recovery")
     recovery.add_argument("project", type=Path)
     recovery_mode = recovery.add_mutually_exclusive_group(required=True)
@@ -448,6 +451,9 @@ def main(argv=None):
                 result = project.inspect()
             elif command == "check-scene":
                 result = scene_preflight(project)
+            elif command == "compare-scene-resources":
+                from scene_resource_compare import compare_scene_resources
+                result = compare_scene_resources(project, Project(options.target))
             elif command == "uses-resource":
                 from resource_index import ResourceIndex
                 from resource_usage import asset_usage

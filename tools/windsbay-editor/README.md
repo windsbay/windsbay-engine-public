@@ -416,6 +416,23 @@ first-party reference-scene-pair can be built with alternate layouts and
 these bindings without changing either layout or extension.
 
 
+### Compare assets used by two saved scenes
+
+    python -B -X utf8 editor.py compare-scene-resources "C:/authoring/Dock" "C:/authoring/Workshop"
+
+Compare two separate validated native scene-v1 projects without assembling,
+copying, saving, or launching either one. The report lists assets bound by the
+source scene (including baked clip alternatives, GM textures, material files,
+far LOD and authored sound cues), their owners, each target-path result and
+both byte fingerprints when readable. Same-name different bytes are reported
+even when each scene passes its own check. Assets used only by the target
+are listed separately; unrelated target files are not treated as matches.
+Exit 1 means source assets do not all match; invalid or unsaved inputs are
+rejected rather than interpreted as empty catalogs. Run against quiescent
+projects. This is not a migration or launch-compatibility check: it does not
+compare settings, script dependencies, FX includes, undeclared imports,
+generated aliases, or room/per-scene behavior.
+
 ### Inventory a PCM candidate before qualification
 
     python -B -X utf8 editor.py pcm-inventory "C:/build/Release/engine.exe" "C:/local/cache/allocator/bin" --viewer "C:/build/Release/windsbay-d3d11-viewer.exe"
