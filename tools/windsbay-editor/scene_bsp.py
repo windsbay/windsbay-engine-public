@@ -132,3 +132,41 @@ def inspect_scene_bsp(project, required):
     return dict(ok=ok, exitCode=0 if ok else 1, scope="saved-base-GM-only",
                 runtimeOwnershipVerified=False, placements=placements)
 
+
+def require_planar_bsp_preview(project, required):
+    """Check a scoped saved stock static placement against the precise staged GM."""
+    from hashlib import file_digest
+    from scene_lod import read_lod
+
+    project.require_editable()
+    by_id = {item.id: item for item in project.objects}
+    if not required or len(set(required)) != len(required) or set(required) - by_id.keys():
+        raise ProjectError("Preview --require-bsp needs distinct exact saved placement IDs.")
+    lod = read_lod(project.root, project.objects)
+    report = []
+    models = {}
+    for ident in required:
+        item = by_id[ident]
+        if item.clip or item.material or (lod and lod[0]["object"] == ident):
+            raise ProjectError(f"BSP preview {ident} requires the exact unbound static base model, not a clip, material or LOD.")
+        relative = f"resource/models/{item.model}.gm"
+        if relative not in models:
+            path = project.root / relative
+            try:
+                size = _plain_path(path).st_size
+                if size > _MAX_FILE:
+                    raise ProjectError("GM exceeds the supported inspection size.")
+                def hash_file():
+                    with path.open("rb") as stream:
+                        return file_digest(stream, "sha256").hexdigest()
+                before = hash_file()
+                info = inspect_gm_bsp(path)
+                if info["status"] != "verified-planar-leaf":
+                    raise ProjectError(f"{info['status']}: {info.get('reason', 'no stock planar collision')}")
+                if hash_file() != before:
+                    raise ProjectError("GM changed while checking the collision provider.")
+            except (OSError, ValueError) as error:
+                raise ProjectError(f"BSP preview {ident} ({relative}): {error}") from error
+            models[relative] = dict(model=relative, sha256=before, **info)
+        report.append(dict(object=ident, **models[relative]))
+    return report

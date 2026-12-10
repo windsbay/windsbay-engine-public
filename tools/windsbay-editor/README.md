@@ -826,6 +826,19 @@ skeletal crossfade or a general transition graph. No newer executable is
 needed: the unchanged native script VM executes the materialized script.
 Older editors reject the optional descriptor row, not silently loop it.
 
+## Require a stock BSP collider before preview
+
+    python -B editor.py preview PROJECT OUTPUT_FOLDER --diagnostic --require-bsp wall-object
+
+Repeat --require-bsp to check several exact saved placement IDs. The preview
+requires the known stock planar-leaf GM profile for the specified unbound
+static objects. It checks the exact asset bytes again in the staged scene
+before allocating a profile or invoking the launcher. Missing or invalid
+collision providers stop the preview. The result reports only verified
+asset presence, not runtime collision ownership or proof of movement.
+Custom projects, clip/material/LOD-driven required objects, pairs and
+catalogs are outside this opt-in gate. Preview without the flag is unchanged.
+
 ## Undo and redo a placed group or row
 
 Placing a template or row is one session history step. Undo removes all its

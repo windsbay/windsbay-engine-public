@@ -447,6 +447,8 @@ def main(argv=None):
                            help="stage one separate saved static project's referenced GM/DDS resources")
     alternate.add_argument("--catalog-scene", nargs=2, action="append", metavar=("NAME","SNAPSHOT"),
                            help="stage 2-7 saved v1 scenes over the primary resource root")
+    alternate.add_argument("--require-bsp", action="append", metavar="OBJECT",
+                           help="Require a verified stock planar BSP provider before single-scene preview")
     saved.add_argument("--diagnostic", action="store_true")
     saved.add_argument("--wait", action="store_true")
     saved.add_argument("--adapter", choices=("hardware", "warp"), default="hardware",
@@ -906,7 +908,8 @@ def main(argv=None):
                                                            options.directory, options.diagnostic, adapter=options.adapter,
                                                            alternate_scene=options.alternate_scene,
                                                            alternate_project=options.alternate_project,
-                                                           catalog_scenes=options.catalog_scene)
+                                                           catalog_scenes=options.catalog_scene,
+                                                           require_bsp=options.require_bsp or ())
                 else:
                     process, result = launch(project, options.release, options.launcher,
                                              options.instance, options.diagnostic, adapter=options.adapter)

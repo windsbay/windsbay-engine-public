@@ -179,7 +179,7 @@ def launch(project, release, launcher, instance, diagnostic=False, *, adapter="h
 
 
 def _launch(project, release, launcher, instance, diagnostic, *, adapter, saved_preview=False, pair=None,
-            alternate_project_plan=None, catalog=None):
+            alternate_project_plan=None, catalog=None, bsp_preview=None):
     if adapter not in ("hardware", "warp") or not diagnostic and adapter != "hardware":
         raise ProjectError("WARP доступен только в явно запрошенной диагностике D3D11.")
     if os.name != "nt":
@@ -207,6 +207,11 @@ def _launch(project, release, launcher, instance, diagnostic, *, adapter, saved_
     with tempfile.TemporaryDirectory(prefix="windsbay-preview-", dir=stage_parent) as temp:
         stage = Path(temp) / "project"
         project.materialize(stage)
+        if bsp_preview is not None:
+            from scene_bsp import require_planar_bsp_preview
+            staged_report = require_planar_bsp_preview(Project(stage), [x["object"] for x in bsp_preview])
+            if staged_report != bsp_preview:
+                raise ProjectError("Staged BSP preview differs from the checked collision providers; reopen and retry.")
         # Recheck the detached descriptor, not just the editable source if it
         # changed while materializing. Never start an older renderer silently.
         if scene_uses_authored_sun(stage) and not authored_sun:
@@ -276,6 +281,9 @@ def _launch(project, release, launcher, instance, diagnostic, *, adapter, saved_
                                creationflags=flags)
     if preview_parent is not None:
         details["PreviewDirectory"] = str(preview_parent)
+    if bsp_preview is not None:
+        details["BSPPreview"] = {"scope": "stock-planar-base-gm", "placements": bsp_preview,
+                                 "runtimeOwnershipVerified": False}
     if alternate_sha is not None:
         details["AlternateSceneSHA256"] = alternate_sha
     if catalog_shas is not None:
@@ -284,7 +292,7 @@ def _launch(project, release, launcher, instance, diagnostic, *, adapter, saved_
 
 
 def launch_saved_preview(project, release, launcher, parent, diagnostic=False, *, adapter="hardware",
-                         alternate_scene=None, alternate_project=None, catalog_scenes=None):
+                         alternate_scene=None, alternate_project=None, catalog_scenes=None, require_bsp=()):
     if not diagnostic and adapter != "hardware":
         raise ProjectError("WARP доступен только в явно запрошенной диагностике D3D11.")
     if project.dirty:
@@ -292,6 +300,14 @@ def launch_saved_preview(project, release, launcher, parent, diagnostic=False, *
     saved = Project(project.root)
     if saved.saved_data != project.saved_data:
         raise ProjectError("Файл сцены изменился вне редактора. Открой проект заново.")
+    bsp_preview = None
+    if require_bsp:
+        if alternate_scene is not None or alternate_project is not None or catalog_scenes is not None:
+            raise ProjectError("BSP preview requirements apply to one saved stock scene, not a pair or catalog.")
+        from scene_bsp import require_planar_bsp_preview
+        from placement_fork import _stock_source
+        _stock_source(saved)
+        bsp_preview = require_planar_bsp_preview(saved, require_bsp)
     pair = plan = None
     if alternate_scene is not None and alternate_project is not None:
         raise ProjectError("Choose an alternate snapshot or alternate project, not both.")
@@ -314,7 +330,7 @@ def launch_saved_preview(project, release, launcher, parent, diagnostic=False, *
             pair = read_alternate(saved, alternate_scene)
     process, details = _launch(saved, release, launcher, parent, diagnostic,
                                adapter=adapter, saved_preview=True, pair=pair, alternate_project_plan=plan,
-                               catalog=catalog)
+                               catalog=catalog, bsp_preview=bsp_preview)
     details["SavedSceneSHA256"] = (hashlib.sha256(saved.saved_data).hexdigest()
                                    if saved.saved_data is not None else None)
     return process, details
