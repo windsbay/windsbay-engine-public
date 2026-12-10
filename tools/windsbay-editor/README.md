@@ -393,28 +393,27 @@ general PCM build allow-list, release, rights clearance, or alternate audio API.
 ### Project-local keys for the stock native controller
 
     python -B -X utf8 editor.py show-input "C:/path/to/Project"
-    python -B -X utf8 editor.py configure-input "C:/path/to/Project" --interact F --forward I
+    python -B -X utf8 editor.py configure-input "C:/path/to/Project" --interact F --forward I --left J --right L --back K
     python -B -X utf8 editor.py configure-input "C:/path/to/Project" --reset
 
-These optional bindings control the stock interaction edge and forward
-camera movement in this project alone. Omit either flag to keep its current
-key. The defaults are physical E and W. A/D left/right, S back and Escape
-exit remain fixed; keys must be distinct physical A-Z scancodes, not
-localized text characters, scan-code numbers or key chords. No reassignment
-to a fixed movement key, no OS, launcher, game or other-project setting.
-On a non-English keyboard those physical positions may have different
-printed glyphs.
+These project-local bindings control the existing Interact edge and all four
+directions of stock camera movement. Unspecified actions retain their current
+keys. Default E/W/A/D/S and fixed Escape are unchanged. Choose five distinct
+physical A-Z keys, not localized glyphs, scan-code numbers or chords. You can
+swap two keys by passing both flags in a single command. A collision refuses
+the whole edit and leaves the previous map intact.
 
-Configure-input writes only the project descriptor. The ordinary preview
-or guarded package regenerates the two stock controller input arguments in
-a detached project copy. It retains WindsBayHeldKey as the production key
-provider and preserves the existing movement, camera, interaction and edge
-behavior. Incompatible custom controllers are refused; the feature is not a
-general gameplay action map. A held key triggers only the existing rising
-edge; release and press again, or open a fresh ordinary process. The
-first-party reference-scene-pair can be built with alternate layouts and
+Configure-input saves only the project descriptor. Existing two-key v1 maps
+are unchanged and still imply A/D/S. Changing a lateral or back binding uses
+the complete five-key v2 descriptor; reset restores stock E and WASD and emits
+the compatible v1 map. Preview or a guarded package generates a detached
+controller, keeping the native WindsBayHeldKey provider, existing movement
+math, camera-relative directions and rising-edge interaction. Generated v1
+controllers still open, and reset produces the same stock controller bytes.
+Custom controllers are refused; this does not remap game, launcher or OS input.
+
+The first-party reference-scene-pair can be built with alternate layouts and
 these bindings without changing either layout or extension.
-
 
 ### Retire a saved scene action or trigger safely
 

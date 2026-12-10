@@ -323,11 +323,14 @@ def main(argv=None):
     lighting.add_argument("--contact-shadows", action="store_true")
     lighting.add_argument("--harbor-water", action="store_true")
     lighting.add_argument("--harbor-shore", action="store_true")
-    controls = sub.add_parser("configure-input", help="Author project-local stock interaction and forward keys")
+    controls = sub.add_parser("configure-input", help="Remap existing stock Interact and movement keys for this project")
     controls.add_argument("project", type=Path)
     controls.add_argument("--interact", metavar="A-Z")
     controls.add_argument("--forward", metavar="A-Z")
-    controls.add_argument("--reset", action="store_true", help="restore stock E interaction and W forward")
+    controls.add_argument("--left", metavar="A-Z")
+    controls.add_argument("--right", metavar="A-Z")
+    controls.add_argument("--back", metavar="A-Z")
+    controls.add_argument("--reset", action="store_true", help="restore stock E interaction and WASD movement")
     show_controls = sub.add_parser("show-input", help="Read project-local stock input bindings")
     show_controls.add_argument("project", type=Path)
     show = sub.add_parser("show-lighting", help="Read the authored D3D11 environment settings")
@@ -735,7 +738,8 @@ def main(argv=None):
                                                   replace_existing=options.replace_existing)
             elif command == "configure-input":
                 from scene_input import configure_input
-                result = configure_input(project, interact=options.interact, forward=options.forward, reset=options.reset)
+                result = configure_input(project, interact=options.interact, forward=options.forward,
+                                         left=options.left, right=options.right, back=options.back, reset=options.reset)
             elif command == "show-input":
                 from scene_input import show_input
                 result = show_input(project)

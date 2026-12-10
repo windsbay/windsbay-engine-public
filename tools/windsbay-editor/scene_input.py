@@ -1,38 +1,57 @@
-"""Per-project bindings for the two supported stock native input actions."""
+"""Project-local remapping of the existing stock controller actions."""
 import re
 from pathlib import Path
 
 from project_model import (
-    ProjectError, check_version, exact_fields, existing, json_bytes, locked_project,
-    read_json, replace_bytes, require_plain,
+    ProjectError, exact_fields, existing, json_bytes, locked_project, read_json,
+    replace_bytes, require_plain,
 )
 from scene_camera import _CONTROL_REPLACES
 
 INPUT_PATH = "resource/environment/windsbay.input.json"
 _CONTROL = "program/editor_scene.c"
-_DEFAULT = {"interact": "E", "forward": "W"}
-_FIXED = frozenset("ADS")
+_DEFAULT = {"interact": "E", "forward": "W", "left": "A", "right": "D", "back": "S"}
+_ACTIONS = {1: ("interact", "forward"), 2: tuple(_DEFAULT)}
 _STOCK_DECL = "int editorInteractHeld;"
-_MARKER = "// WB_EDITOR_INPUT_V1"
-_PROVIDERS = (
-    ("interact = WindsBayHeldKey(69);", "interact = WindsBayHeldKey(editorBoundInteractKey);"),
-    ("forward = WindsBayHeldKey(87) -", "forward = WindsBayHeldKey(editorBoundForwardKey) -"),
-)
-_GENERATED = re.compile(
-    r"(?m)^// WB_EDITOR_INPUT_V1\nint editorBoundInteractKey = ([6-9]\d);"
-    r"\nint editorBoundForwardKey = ([6-9]\d);$"
-)
+_MARKER = "// WB_EDITOR_INPUT_V"
+_KEY_NAMES = {action: f"editorBound{action.capitalize()}Key" for action in _DEFAULT}
+_PROVIDERS = {
+    action: (f"WindsBayHeldKey({ord(key)})", f"WindsBayHeldKey({_KEY_NAMES[action]})")
+    for action, key in _DEFAULT.items()
+}
+_GENERATED = {
+    version: re.compile(
+        rf"(?m)^{_MARKER}{version}"
+        + "".join(rf"\nint {_KEY_NAMES[action]} = (6[5-9]|[78]\d|90);" for action in actions)
+        + "$")
+    for version, actions in _ACTIONS.items()
+}
 
 
 def validate_input(data):
-    check_version(data, "inputSchemaVersion")
-    exact_fields(data, {"inputSchemaVersion", *_DEFAULT}, INPUT_PATH)
-    bindings = [data[k] for k in _DEFAULT]
-    if not all(isinstance(value, str) and re.fullmatch(r"[A-Z]", value) for value in bindings):
+    version = data.get("inputSchemaVersion")
+    if type(version) is not int or version not in _ACTIONS:
+        raise ProjectError("Unsupported stock input schema version.")
+    actions = _ACTIONS[version]
+    exact_fields(data, {"inputSchemaVersion", *actions}, INPUT_PATH)
+    if any(not isinstance(value, str) or not re.fullmatch(r"[A-Z]", value)
+           for value in (data[action] for action in actions)):
         raise ProjectError("Stock input requires one physical A-Z key per supported action.")
-    if len(set(bindings)) != len(bindings) or any(value in _FIXED for value in bindings):
-        raise ProjectError("Project input key collision: Interact and Forward must differ and cannot use fixed A, D or S.")
+    bindings = {**_DEFAULT, **{action: data[action] for action in actions}}
+    if len(set(bindings.values())) != len(bindings):
+        raise ProjectError("Project input key collision: Interact, Forward, Left, Right and Back need distinct keys.")
     return data
+
+
+def _effective(data):
+    return {action: data.get(action, key) for action, key in _DEFAULT.items()}
+
+
+def _document(bindings):
+    version = (1 if all(bindings[action] == _DEFAULT[action] for action in ("left", "right", "back"))
+               else 2)
+    return validate_input({"inputSchemaVersion": version,
+                           **{action: bindings[action] for action in _ACTIONS[version]}})
 
 
 def read_input(root):
@@ -56,6 +75,17 @@ def stock_variants():
     return original, camera
 
 
+def _substitute(source, actions, *, restore=False):
+    for action in actions:
+        old, bound = _PROVIDERS[action]
+        if restore:
+            old, bound = bound, old
+        if source.count(old) != 1:
+            raise ProjectError(f"Invalid stock input provider for {action}.")
+        source = source.replace(old, bound, 1)
+    return source
+
+
 def runtime_input_script(root, data):
     path = root / _CONTROL
     if data is None and not existing(path):
@@ -63,64 +93,59 @@ def runtime_input_script(root, data):
     require_plain(root / "program", directory=True)
     require_plain(path)
     if data is None:
-        # Keep old custom controllers outside this feature. Only our stock
-        # marker near the header calls for removing a detached generated map.
+        # Keep custom controllers outside this feature unless they use our marker.
         with path.open("rb") as source_file:
             if _MARKER.encode("ascii") not in source_file.read(256):
                 return None
     if path.stat().st_size > 64 * 1024:
         raise ProjectError("Project input requires a small stock editor_scene.c controller.")
     raw = path.read_bytes()
-    # Compare complete normalized controller bytes, not a few text anchors in
-    # an arbitrary gameplay script. Only the exact stock/camera variants qualify.
     source = raw.decode("utf-8-sig").replace("\r\n", "\n")
-    matches = tuple(_GENERATED.finditer(source))
     if _MARKER in source:
+        matches = [(version, match) for version, pattern in _GENERATED.items()
+                   for match in pattern.finditer(source)]
         if source.count(_MARKER) != 1 or len(matches) != 1:
             raise ProjectError("Invalid generated stock input metadata.")
-        block = matches[0]
-        validate_input({"inputSchemaVersion": 1, **{
-            action: chr(int(vk)) for action, vk in zip(_DEFAULT, block.groups(), strict=True)
+        version, block = matches[0]
+        actions = _ACTIONS[version]
+        validate_input({"inputSchemaVersion": version, **{
+            action: chr(int(vk)) for action, vk in zip(actions, block.groups(), strict=True)
         }})
         source = source.replace("\n" + block.group(), "", 1)
-        for old, bound in _PROVIDERS:
-            if source.count(bound) != 1:
-                raise ProjectError("Invalid generated stock input provider.")
-            source = source.replace(bound, old, 1)
+        source = _substitute(source, actions, restore=True)
     if source not in stock_variants():
         raise ProjectError("Project input authoring requires the supported stock editor_scene.c controller.")
-    if data is not None and any(data[k] != value for k, value in _DEFAULT.items()):
-        declarations = (_STOCK_DECL + "\n" + _MARKER +
-                        f"\nint editorBoundInteractKey = {ord(data['interact'])};" +
-                        f"\nint editorBoundForwardKey = {ord(data['forward'])};")
-        source = source.replace(_STOCK_DECL, declarations, 1)
-        for old, bound in _PROVIDERS:
-            source = source.replace(old, bound, 1)
+    if data is not None:
+        validate_input(data)
+        if _effective(data) != _DEFAULT:
+            version = data["inputSchemaVersion"]
+            actions = _ACTIONS[version]
+            if source.count(_STOCK_DECL) != 1:
+                raise ProjectError("Stock input requires exactly one interaction edge state.")
+            declarations = "\n".join(f"int {_KEY_NAMES[action]} = {ord(data[action])};" for action in actions)
+            source = source.replace(_STOCK_DECL, f"{_STOCK_DECL}\n{_MARKER}{version}\n{declarations}", 1)
+            source = _substitute(source, actions)
     newline = "\r\n" if b"\r\n" in raw else "\n"
     return source.replace("\n", newline).encode("utf-8-sig" if raw.startswith(b"\xef\xbb\xbf") else "utf-8")
 
 
-def configure_input(project, *, interact=None, forward=None, reset=False):
+def configure_input(project, *, interact=None, forward=None, left=None, right=None, back=None, reset=False):
     project.require_editable()
-    if reset and (interact is not None or forward is not None):
+    updates = {action: key for action, key in (
+        ("interact", interact), ("forward", forward), ("left", left), ("right", right), ("back", back)
+    ) if key is not None}
+    if reset and updates:
         raise ProjectError("Choose either --reset or one or more project input keys.")
-    if not reset and interact is None and forward is None:
-        raise ProjectError("Provide --interact, --forward or --reset.")
+    if not reset and not updates:
+        raise ProjectError("Provide at least one of --interact, --forward, --left, --right, --back or --reset.")
+    if any(not isinstance(key, str) or not re.fullmatch(r"[A-Za-z]", key) for key in updates.values()):
+        raise ProjectError("Stock input requires one physical A-Z key per supported action.")
     path = project.root / INPUT_PATH
     with locked_project(project.root):
         current = read_input(project.root)
-        data = {"inputSchemaVersion": 1, **_DEFAULT}
-        if not reset:
-            if current is not None:
-                data.update(current)
-            for key, value in (("interact", interact), ("forward", forward)):
-                if value is not None:
-                    # Only ASCII lower-case equivalents are allowed; never uppercase
-                    # multi-byte locale lookalikes or Unicode case-folded names.
-                    if not re.fullmatch(r"[A-Za-z]", value):
-                        raise ProjectError("Stock input requires one physical A-Z key per supported action.")
-                    data[key] = value.upper()
-        validate_input(data)
+        bindings = dict(_DEFAULT) if reset or current is None else _effective(current)
+        bindings.update({action: key.upper() for action, key in updates.items()})
+        data = _document(bindings)
         runtime_input_script(project.root, data)
         require_plain(project.root / "resource", directory=True)
         path.parent.mkdir(exist_ok=True)
@@ -137,13 +162,11 @@ def configure_input(project, *, interact=None, forward=None, reset=False):
 def show_input(project):
     project.require_editable()
     authored = read_input(project.root)
-    # Reporting the stored mapping is independent of altering the project.
-    return {"authored": authored, "effective": (
-        {key: authored[key] for key in _DEFAULT} if authored is not None else dict(_DEFAULT)
-    ), "fixed": {"left": "A", "right": "D", "back": "S", "exit": "Escape"}}
+    return {"authored": authored, "effective": _effective(authored or {}), "fixed": {"exit": "Escape"}}
 
 
 def apply_staged_input(root):
     source = runtime_input_script(root, read_input(root))
     if source is not None:
         (root / _CONTROL).write_bytes(source)
+
