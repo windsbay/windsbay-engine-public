@@ -38,3 +38,35 @@ prerequisite. A trigger edge alone does not open it. The reference publishes
 the flag only after successful native commit or an independently validated read;
 reopening or reloading after a saved report is silent. The flag itself is not
 stored; the existing native quest record remains the source of truth.
+
+
+## Fork one checkpoint in a disposable reference lab
+
+This optional Windows test workflow handles only the exact reviewed stock
+Signal Supply project payload in a guarded local export. It does not import or
+copy a real user/game profile. Start from an independently trusted archive
+SHA, not one obtained from a file of unknown origin.
+
+    py -3 -B reference-signal-supply/checkpoint_lab.py INTERNAL.zip D:/work/SupplyLab --archive-sha256 ARCHIVE_SHA
+
+This prepares the verified Export tree and a lab receipt, not a running game.
+Use the normal bundled launcher in SupplyLab/export with ReleaseDirectory
+and ProjectDirectory pointing at the restored bundle and InstanceDirectory
+set to SupplyLab/instance. Play the disposable sample until it records a kit
+or filed report. Close that sample process before forking. Compute the SHA-256
+of SupplyLab/instance/profile/SaveData/WindsBayQuest-0.7.state and supply it
+as the separately reviewed checkpoint pin:
+
+    py -3 -B reference-signal-supply/checkpoint_lab.py INTERNAL.zip D:/work/SupplyBranch --archive-sha256 ARCHIVE_SHA --fork-from D:/work/SupplyLab --checkpoint-sha256 SAVE_SHA
+
+The new lab independently restores the *same* guarded archive and prepares its
+owner using the stock launcher without starting the scene. The instance is
+seeded with exactly one existing checkpoint, not player settings, logs, or
+other saves. Use the same normal launcher with SupplyBranch/instance. Progress
+in one lab cannot update the other. The source receipt, root path, exact
+restored payload, owner marker and save bytes must match. Occupied destination,
+another archive, changed receipt, redirected path, mismatched save, running
+sample, or additional save file refuses without publishing a partial lab.
+These are local fixture checks, not cryptographic proof of personal profile
+ownership or a generic save migration or distributable package.
+
