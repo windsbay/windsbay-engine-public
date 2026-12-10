@@ -178,7 +178,7 @@ def launch(project, release, launcher, instance, diagnostic=False, *, adapter="h
     return _launch(project, release, launcher, instance, diagnostic, adapter=adapter)
 
 
-def _launch(project, release, launcher, instance, diagnostic, *, adapter, saved_preview=False, pair=None):
+def _launch(project, release, launcher, instance, diagnostic, *, adapter, saved_preview=False, pair=None, alternate_project_plan=None):
     if adapter not in ("hardware", "warp") or not diagnostic and adapter != "hardware":
         raise ProjectError("WARP доступен только в явно запрошенной диагностике D3D11.")
     if os.name != "nt":
@@ -218,14 +218,18 @@ def _launch(project, release, launcher, instance, diagnostic, *, adapter, saved_
             require_native_runtime(origin, mask50=True)
             mask50 = True
         alternate_sha = None
-        if pair is not None:
+        if pair is not None or alternate_project_plan is not None:
             # Preview exactly the snapshot validated before staging, not a
             # second read from a file the author could now be updating.
             from scene_pair import materialize_pair
             staged = Project(stage)
             if staged.scene_data() != project.scene_data() or scene_uses_pair_checkpoint(staged):
                 raise ProjectError("The staged pair no longer matches the reviewed static scene.")
-            alternate_sha = materialize_pair(stage, pair)
+            if alternate_project_plan is not None:
+                from scene_pair_project import materialize_alternate_project
+                alternate_sha = materialize_alternate_project(stage, alternate_project_plan)
+            else:
+                alternate_sha = materialize_pair(stage, pair)
         if saved_preview:
             # No preview profile is allocated if either scene failed validation.
             preview_parent = Path(tempfile.mkdtemp(prefix=f"{project.id}-preview-", dir=stage_parent))
@@ -269,7 +273,8 @@ def _launch(project, release, launcher, instance, diagnostic, *, adapter, saved_
     return process, details
 
 
-def launch_saved_preview(project, release, launcher, parent, diagnostic=False, *, adapter="hardware", alternate_scene=None):
+def launch_saved_preview(project, release, launcher, parent, diagnostic=False, *, adapter="hardware",
+                         alternate_scene=None, alternate_project=None):
     if not diagnostic and adapter != "hardware":
         raise ProjectError("WARP доступен только в явно запрошенной диагностике D3D11.")
     if project.dirty:
@@ -277,14 +282,20 @@ def launch_saved_preview(project, release, launcher, parent, diagnostic=False, *
     saved = Project(project.root)
     if saved.saved_data != project.saved_data:
         raise ProjectError("Файл сцены изменился вне редактора. Открой проект заново.")
-    pair = None
-    if alternate_scene is not None:
+    pair = plan = None
+    if alternate_scene is not None and alternate_project is not None:
+        raise ProjectError("Choose an alternate snapshot or alternate project, not both.")
+    if alternate_scene is not None or alternate_project is not None:
         if scene_uses_pair_checkpoint(saved):
             raise ProjectError("Native pair checkpoints require a paired export and ordinary restored launcher.")
-        from scene_pair import read_alternate
-        pair = read_alternate(saved, alternate_scene)
+        if alternate_project is not None:
+            from scene_pair_project import read_alternate_project
+            plan = read_alternate_project(saved, alternate_project, parent)
+        else:
+            from scene_pair import read_alternate
+            pair = read_alternate(saved, alternate_scene)
     process, details = _launch(saved, release, launcher, parent, diagnostic,
-                               adapter=adapter, saved_preview=True, pair=pair)
+                               adapter=adapter, saved_preview=True, pair=pair, alternate_project_plan=plan)
     details["SavedSceneSHA256"] = (hashlib.sha256(saved.saved_data).hexdigest()
                                    if saved.saved_data is not None else None)
     return process, details

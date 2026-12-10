@@ -766,3 +766,21 @@ unreadable descriptor or unsupported schema is not used to invent dependency
 paths. Script-only projects keep the previous check. This command does not
 inspect arbitrary custom script resource references or migrate an older scene.
 The normal Project open/build/preview safety checks stay strict.
+
+### Preview a separate saved static project as scene B
+
+    python -B editor.py preview PROJECT_A PREVIEWS --alternate-project PROJECT_B --diagnostic --wait
+
+This is the existing stock two-scene preview and runtime switch, but B can
+supply its own referenced GM and direct DDS assets. Only their validated
+closure joins the detached preview. A and B are never edited. Same-name
+resources can be shared only when path spelling and bytes are identical;
+rename conflicting assets in the authoring project before trying again.
+An invalid alternate fails before the launch profile is created. Choose
+non-nested projects and an existing preview parent outside both projects.
+
+The preview uses A's runtime, camera, environment, controller and existing
+scene-switch route. B contributes no scripts, settings, material or clip
+bindings, scene events or profile. This is limited to one independent static
+schema-1 project, not streaming, import/merge, package or checkpoint support.
+`--alternate-scene` keeps its existing shared-root behavior.
