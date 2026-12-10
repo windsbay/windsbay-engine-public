@@ -751,3 +751,18 @@ truthful, legally sufficient, or a full corresponding-source package. A
 prebuilt redirect DLL or its upstream blob does not establish source
 correspondence. Windows-provided imports are reported separately. The command
 does not change approvals, runtime pins, the packager or release eligibility.
+
+### Explain nested dependency failures in one saved scene
+
+    python -B editor.py check-scene PROJECT
+
+With a stock editable schema-1 scene, `dependencyIssues` explains each
+reported resource through its typed owner chain: declared project resource or
+placement, material/clip, exact effect, Low/High DDS, indexed clip-frame GM
+or mesh texture, and an authored trigger/clip PCM cue. Missing or invalid
+files in independent branches do not hide one another. Existing aggregate
+`issues` and exit codes remain; exit 1 denotes a diagnosed failure. An
+unreadable descriptor or unsupported schema is not used to invent dependency
+paths. Script-only projects keep the previous check. This command does not
+inspect arbitrary custom script resource references or migrate an older scene.
+The normal Project open/build/preview safety checks stay strict.

@@ -144,9 +144,9 @@ def configure_npc(project, clip_id, config):
     return {"clip": clip_id, "npc": config}
 
 
-def validate_material_definition(root, name, material):
-    from project_model import ProjectError, exact_fields, require_plain, validate_resource
-    from material_profiles import material_diffuse, resolution
+def material_references(name, material):
+    from project_model import ProjectError, exact_fields, validate_resource
+    from material_profiles import material_diffuse
 
     relative = binding_path("material", name)
     diffuse = material_diffuse(material)
@@ -158,6 +158,12 @@ def validate_material_definition(root, name, material):
     source = validate_resource(material["resource"])
     if not source.startswith("resource/techniques/") or not source.endswith(".fx"):
         raise ProjectError(f"Material must reference an existing FX under resource/techniques: {relative}")
+    return technique, diffuse, source
+
+
+def validate_material_effect(root, source, technique):
+    from project_model import ProjectError, require_plain
+
     effect = root
     for part in source.split("/")[:-1]:
         effect = effect / part
@@ -168,14 +174,39 @@ def validate_material_definition(root, name, material):
     code = re.sub(r"/\*.*?\*/|//[^\r\n]*", "", effect.read_text(encoding="utf-8-sig"), flags=re.S)
     if not re.search(rf"(?mi)^\s*technique\s+{technique}\b", code):
         raise ProjectError(f"FX {source} does not declare technique {technique}")
+
+
+def validate_material_definition(root, name, material):
+    from project_model import ProjectError
+    from material_profiles import resolution
+
+    technique, diffuse, source = material_references(name, material)
+    validate_material_effect(root, source, technique)
     alpha_mask = technique.casefold() == MASK50_TECHNIQUE
     if alpha_mask and not diffuse:
         raise ProjectError("WindsBayMask50 needs low and high BC3 diffuse textures.")
     return technique, diffuse, source, resolution(root, diffuse, alpha_mask=alpha_mask) if diffuse else {}
 
 
+def clip_references(name, clip):
+    from project_model import BASENAME, ProjectError, check_version, exact_fields
+
+    relative = binding_path("clip", name)
+    exact_fields({key: value for key, value in clip.items() if key not in {"rig", "animation", "events", "npc"}},
+                 {"schemaVersion", "id", "fps", "frames"}, relative)
+    check_version(clip, "schemaVersion")
+    frames, fps = clip["frames"], clip["fps"]
+    if (clip["id"] != name or type(fps) is not int or not 1 <= fps <= 24 or
+            not isinstance(frames, list) or not 2 <= len(frames) <= 16):
+        raise ProjectError(f"Недопустимый клип: {relative}")
+    for model in frames:
+        if not isinstance(model, str) or not BASENAME.fullmatch(model):
+            raise ProjectError(f"Недопустимое имя GM-кадра в {relative}")
+    return frames, fps, clip_events(clip, len(frames)), clip_npc(clip), clip_rig(clip)
+
+
 def descriptors(root, item):
-    from project_model import BASENAME, ProjectError, check_version, exact_fields, read_json, require_plain
+    from project_model import ProjectError, read_json, require_plain
 
     required = set()
     diffuse = None
@@ -191,26 +222,16 @@ def descriptors(root, item):
     if item.clip:
         relative = binding_path("clip", item.clip)
         clip, _ = read_json(root / relative)
-        exact_fields({key: value for key, value in clip.items() if key not in {"rig", "animation", "events", "npc"}},
-                     {"schemaVersion", "id", "fps", "frames"}, relative)
-        check_version(clip, "schemaVersion")
-        frames, fps = clip["frames"], clip["fps"]
-        if (clip["id"] != item.clip or type(fps) is not int or not 1 <= fps <= 24 or
-                not isinstance(frames, list) or not 2 <= len(frames) <= 16):
-            raise ProjectError(f"Недопустимый клип: {relative}")
+        frames, fps, events, npc, rig = clip_references(item.clip, clip)
         for model in frames:
-            if not isinstance(model, str) or not BASENAME.fullmatch(model):
-                raise ProjectError(f"Недопустимое имя GM-кадра в {relative}")
             path = f"resource/models/{model}.gm"
             require_plain(root / path)
             required.add(path)
-        if rig := clip_rig(clip):
+        if rig is not None:
             if diffuse:
                 raise ProjectError("DDS-пресет назначается на GM или клип с кадрами GM без GLB-привязки.")
             require_plain(root / rig[0])
             required.add(rig[0])
-        events = clip_events(clip, len(frames))
-        npc = clip_npc(clip)
         required.add(relative)
     return technique, frames, fps, events, npc, required
 

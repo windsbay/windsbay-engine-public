@@ -176,9 +176,9 @@ def _validated(root, entries, zones, objects, transitions=None, describe=None, *
     return result
 
 
-def scene_audio_issues(root, zones, objects=()):
+def scene_audio_issues(root, zones, objects=(), *, describe=None, transitions=None):
     issues = []
-    _validated(root, _document(root), zones, objects, issues=issues)
+    _validated(root, _document(root), zones, objects, transitions, describe, issues=issues)
     return issues
 
 

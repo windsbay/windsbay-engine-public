@@ -8,7 +8,6 @@ import sys
 
 from project_model import Project, ProjectError, new_project
 from services import TEMPLATE, defaults, export, launch, launch_saved_preview, require_native_frame, runtime_readiness
-from scene_preflight import scene_preflight
 from scene_bindings import configure_npc
 from scene_groups import make_group, place_group_series, update_group
 from material_profiles import set_texture_quality
@@ -454,6 +453,9 @@ def main(argv=None):
         if command == "pcm-inventory":
             from pcm_inventory import pcm_inventory
             result = pcm_inventory(options.engine, options.allocator_directory, options.viewer)
+        elif command == "check-scene":
+            from dependency_readiness import check_scene_dependencies
+            result = check_scene_dependencies(options.project)
         elif command == "verify-release-provenance":
             from release_provenance import release_provenance
             result = release_provenance(options.archive, options.sha256, evidence=options.evidence,
@@ -488,8 +490,6 @@ def main(argv=None):
                 options.ids=resolve_selection_ids(project,options.ids)
             if command == "inspect":
                 result = project.inspect()
-            elif command == "check-scene":
-                result = scene_preflight(project)
             elif command == "compare-scene-resources":
                 from scene_resource_compare import compare_scene_resources
                 result = compare_scene_resources(project, Project(options.target))

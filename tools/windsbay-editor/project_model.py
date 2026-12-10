@@ -244,30 +244,47 @@ class _LightingHistoryEdit:
     after: bytes
 
 
+def read_scene_placements(root):
+    scene, saved_data = read_json(root / SCENE)
+    check_version(scene, "sceneSchemaVersion")
+    exact_fields(scene, {"sceneSchemaVersion", "objects"}, SCENE)
+    if not isinstance(scene["objects"], list) or len(scene["objects"]) > 64:
+        raise ProjectError("Сцена поддерживает до 64 объектов")
+    objects = [parse_object(row) for row in scene["objects"]]
+    if len({item.id.casefold() for item in objects}) != len(objects):
+        raise ProjectError("Имена объектов в сцене должны быть уникальны")
+    return objects, saved_data
+
+
+def read_project_header(root):
+    manifest, _ = read_json(root / MANIFEST)
+    check_version(manifest, "schemaVersion")
+    check_version(manifest, "scriptApiVersion")
+    exact_fields(manifest, PROJECT_FIELDS, MANIFEST)
+    if not isinstance(manifest["id"], str) or not PROJECT_ID.fullmatch(manifest["id"]):
+        raise ProjectError("Недопустимый идентификатор проекта")
+    for field in ("entry", "diagnosticEntry"):
+        script = manifest[field]
+        if not isinstance(script, str) or not SCRIPT.fullmatch(script):
+            raise ProjectError(f"{field} должен быть простым именем файла .c")
+    scripts = set(rooted_files(root / "program"))
+    for field in ("entry", "diagnosticEntry"):
+        if root / "program" / manifest[field] not in scripts:
+            raise ProjectError(f"Отсутствует сценарий {manifest[field]}")
+    require_plain(root / "engine.ini")
+    resources = manifest["requiredResources"]
+    if not isinstance(resources, list):
+        raise ProjectError("requiredResources должен содержать массив")
+    required = {validate_resource(value) for value in resources}
+    return manifest, required, scripts
+
+
 class Project:
     def __init__(self, path):
         path = Path(path).absolute()
         require_plain(path, directory=True)
         self.root = path.resolve()
-        self.manifest, _ = read_json(self.root / MANIFEST)
-        check_version(self.manifest, "schemaVersion")
-        check_version(self.manifest, "scriptApiVersion")
-        exact_fields(self.manifest, PROJECT_FIELDS, MANIFEST)
-        if not isinstance(self.id, str) or not PROJECT_ID.fullmatch(self.id):
-            raise ProjectError("Недопустимый идентификатор проекта")
-        for field in ("entry", "diagnosticEntry"):
-            script = self.manifest[field]
-            if not isinstance(script, str) or not SCRIPT.fullmatch(script):
-                raise ProjectError(f"{field} должен быть простым именем файла .c")
-        scripts = set(rooted_files(self.root / "program"))
-        for field in ("entry", "diagnosticEntry"):
-            if self.root / "program" / self.manifest[field] not in scripts:
-                raise ProjectError(f"Отсутствует сценарий {self.manifest[field]}")
-        require_plain(self.root / "engine.ini")
-        resources = self.manifest["requiredResources"]
-        if not isinstance(resources, list):
-            raise ProjectError("requiredResources должен содержать массив")
-        self.required = {validate_resource(value) for value in resources}
+        self.manifest, self.required, scripts = read_project_header(self.root)
         self.resources = tuple(p.relative_to(self.root).as_posix() for p in rooted_files(self.root / "resource"))
         missing = self.required - set(self.resources)
         if missing:
@@ -299,14 +316,7 @@ class Project:
         return self.manifest["id"]
 
     def load_scene(self):
-        scene, saved_data = read_json(self.root / SCENE)
-        check_version(scene, "sceneSchemaVersion")
-        exact_fields(scene, {"sceneSchemaVersion", "objects"}, SCENE)
-        if not isinstance(scene["objects"], list) or len(scene["objects"]) > 64:
-            raise ProjectError("Сцена поддерживает до 64 объектов")
-        objects = [parse_object(row) for row in scene["objects"]]
-        if len({item.id.casefold() for item in objects}) != len(objects):
-            raise ProjectError("Имена объектов в сцене должны быть уникальны")
+        objects, saved_data = read_scene_placements(self.root)
         for item in objects:
             self.require_model(item.model)
         self.objects = objects

@@ -74,6 +74,20 @@ def set_texture_quality(project, chosen):
     return {"textureQuality": chosen}
 
 
+def measure_diffuse(root, profile, relative, *, alpha_mask=False):
+    try:
+        info = dds_file_info(root / relative)
+        w, h = info["width"], info["height"]
+        if alpha_mask and info["format"] != "BC3":
+            raise ProjectError("WindsBayMask50 requires an authored BC3 alpha texture in both qualities.")
+        if (info["format"] not in ("BC1", "BC3") or not 4 <= min(w, h) <= max(w, h) <= 2048
+                or w & (w - 1) or h & (h - 1)):
+            raise ProjectError("Expected power-of-two BC1/BC3 between 4 and 2048 pixels.")
+    except (OSError, ValueError, struct.error) as error:
+        raise ProjectError(f"Material {profile} DDS {relative}: {error}") from error
+    return w, h
+
+
 def resolution(root, paths, *, alpha_mask=False):
     # Keep the established v1 quality/dimension contract and validate the
     # complete selected AND fallback BC payload with the shared D3D11 parser.
@@ -81,17 +95,7 @@ def resolution(root, paths, *, alpha_mask=False):
     require_plain(root / "resource/textures", directory=True)
     sizes = {}
     for profile, relative in paths.items():
-        try:
-            info = dds_file_info(root / relative)
-            w, h = info["width"], info["height"]
-            if alpha_mask and info["format"] != "BC3":
-                raise ProjectError("WindsBayMask50 requires an authored BC3 alpha texture in both qualities.")
-            if (info["format"] not in ("BC1", "BC3") or not 4 <= min(w, h) <= max(w, h) <= 2048
-                    or w & (w - 1) or h & (h - 1)):
-                raise ProjectError("Expected power-of-two BC1/BC3 between 4 and 2048 pixels.")
-        except (OSError, ValueError, struct.error) as error:
-            raise ProjectError(f"Material {profile} DDS {relative}: {error}") from error
-        sizes[profile] = (w, h)
+        sizes[profile] = measure_diffuse(root, profile, relative, alpha_mask=alpha_mask)
     if not all(a < b for a, b in zip(sizes["low"], sizes["high"], strict=True)):
         raise ProjectError("Low DDS must have smaller width and height than high")
     return sizes
