@@ -734,6 +734,14 @@ the existing standalone verification, not this restore command.
 
 ### Static native render LOD
 
+Use visual-only GM models on both sides. The stock swap replaces a member
+of a layer also used by native collision queries, so even an existing LOD
+descriptor fails validation when either model declares BSP. This keeps a
+visual proxy from removing or adding physical contact with camera distance.
+To recover a scene with a collidable base, run configure-scene-lod --remove:
+the base model, collider and saved placement do not change. Combined
+visual LOD and collision on the same placement is not supported.
+
 One unit-scale, stationary stock scene object may use a cheaper stand-in:
 
     python -B editor.py configure-scene-lod PROJECT --object watchtower --far-model tower-low --distance 18 --hysteresis 2

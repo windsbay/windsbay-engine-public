@@ -31,6 +31,16 @@ def _cross(a, b):
     return (a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0])
 
 
+def gm_declares_bsp(path):
+    """Return the native GM BSP flag even if its declared payload is unusable."""
+    _plain_path(path)
+    with path.open("rb") as stream:
+        version, flags = GM_HEADER.unpack(_read(stream, GM_HEADER.size))[:2]
+    if version != 825110581:
+        raise ProjectError("Cannot determine the BSP flag for this GM version.")
+    return bool(flags & _BSP_FLAG)
+
+
 def inspect_gm_bsp(path):
     _plain_path(path)
     with path.open("rb") as stream:

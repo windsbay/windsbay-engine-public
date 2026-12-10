@@ -59,11 +59,17 @@ def _validate(root, doc, objects, *, actions=None, npc=None):
         raise ProjectError("LOD requires the supported stock renderer script.")
     require_plain(root/"resource",directory=True)
     require_plain(root/"resource/models",directory=True)
+    from scene_bsp import gm_declares_bsp
     counts = []
-    for model in (obj.model,doc["farModel"]):
+    for role, model in (("near", obj.model), ("far", doc["farModel"])):
         path = root/model_path(model)
         require_plain(path)
         _, meta=gm_info(path)
+        # Stock rendering and ordinary BSP queries share layer 1. Swapping
+        # either collision-bearing model also changes physical contact.
+        if gm_declares_bsp(path):
+            raise ProjectError(f"Render-only LOD for {obj.id} cannot use {role} model {model} with BSP. "
+                               "Use visual-only models, or remove LOD to keep the base collider.")
         counts.append(meta["triangles"])
     if not 0 < counts[1] < counts[0]:
         raise ProjectError("The distant model must have fewer triangles than its near model.")
@@ -156,7 +162,7 @@ void WBEditorBindLod(int index, string id, string model, float x, float y, float
     float c;
     float s;
     // Do not change any near layer until the alternate is valid. Both models
-    // share the authored pose; the alternate never enters a collision layer.
+    // share the authored pose. The editor verifies that neither has BSP.
     wbLodShowingFar = 0;
     wbLodReady = 0;
     if (CreateEntity(&wbLodFar, "modelr") == 0) return;
