@@ -314,6 +314,13 @@ undoing or applying the old dialog. Compatible profile changes retain authored
 sun/point-light parameters. Undo/Redo history stays in the current editor
 session; reopen and build use the lighting revision saved on disk.
 
+Stock placement transforms and lighting share one chronological Undo/Redo
+history. Placement steps update the in-memory scene until Save; lighting
+steps restore their exact sidecar bytes. Both refresh the active native
+viewport after a successful step. A running capture or an externally changed
+saved scene blocks the step without moving the history cursor or overwriting
+the external revision. A new accepted edit clears the redo branch.
+
 Open the scene's lighting dialog or run:
     python editor.py configure-lighting PROJECT dusk --sun-shadows --contact-shadows --harbor-water --harbor-shore
     python editor.py show-lighting PROJECT

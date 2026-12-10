@@ -101,6 +101,7 @@ def _lighting_bytes(path):
 def restore_lighting_edit(project, expected, target):
     project.require_editable()
     with locked_project(project.root):
+        project.require_history_scene_revision()
         path = _lighting_path(project.root)
         if _lighting_bytes(path) != expected:
             raise ProjectError("Lighting settings changed on disk; reload the project before retrying.")

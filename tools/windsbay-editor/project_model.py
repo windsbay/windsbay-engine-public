@@ -707,6 +707,18 @@ class Project:
         entries = self.redo_stack if redo else self.history
         return bool(entries and isinstance(entries[-1], _LightingHistoryEdit))
 
+    def require_history_scene_revision(self):
+        # The caller holds the stock project writer lock. Compare exact saved
+        # bytes, not the dirty in-memory scene or a freshly parsed equivalent.
+        path = self.root / SCENE
+        message = "Saved scene changed on disk; reload the project before using scene history."
+        if self.saved_data is None or not existing(path):
+            raise ProjectError(message)
+        require_plain(path)
+        with path.open("rb") as stream:
+            if stream.read(len(self.saved_data) + 1) != self.saved_data:
+                raise ProjectError(message)
+
     def _step_history(self, source, destination, *, redo):
         if not source:
             return False
@@ -718,8 +730,14 @@ class Project:
             restore_lighting_edit(self, expected, target)
             destination.append(entry)
         else:
-            destination.append(self.objects)
-            self.objects = entry
+            # Placement steps stay in memory until explicit Save. Refuse a
+            # stale checkpoint before changing either the snapshot or cursor.
+            with locked_project(self.root):
+                self.require_history_scene_revision()
+                destination.append(self.objects)
+                self.objects = entry
+                source.pop()
+            return True
         source.pop()
         return True
 

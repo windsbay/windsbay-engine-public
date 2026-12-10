@@ -1956,18 +1956,20 @@ class EditorWindow:
 
     def step_scene_history(self, *, redo=False):
         project = self.project
-        if project is None:
-            return
-        lighting = project.history_changes_lighting(redo=redo)
+        if project is None or not (project.can_redo if redo else project.can_undo):
+            return False
         viewport = self.runtime_viewport
-        if lighting and viewport.busy:
-            raise ProjectError("D3D11: wait for the current capture before changing lighting.")
+        if viewport.busy:
+            raise ProjectError("D3D11: wait for the current capture before changing scene history.")
         changed = project.redo() if redo else project.undo()
-        if lighting and changed:
+        if changed:
+            # A placement and a lighting step both change the accepted native
+            # frame. Drop stale projections before refreshing scene controls.
             viewport.invalidate()
-        self.refresh()
-        if lighting and changed and viewport.active:
-            viewport.refresh()
+            self.refresh()
+            if viewport.active:
+                viewport.refresh()
+        return changed
 
     def undo(self):
         self.step_scene_history()
