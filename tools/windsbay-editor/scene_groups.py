@@ -326,5 +326,5 @@ def place_group_series(project,name,placements,*,dry_run=False,expected_objects=
     if expected_objects is not None and result!=expected_objects:
         raise ProjectError("Placement changed. Open the preview again before placing this group.")
     if not dry_run:
-        project.change(combined)
+        project.change_group_placement(combined, result)
     return result

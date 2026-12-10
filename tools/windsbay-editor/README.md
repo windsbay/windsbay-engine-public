@@ -826,6 +826,17 @@ skeletal crossfade or a general transition graph. No newer executable is
 needed: the unchanged native script VM executes the materialized script.
 Older editors reject the optional descriptor row, not silently loop it.
 
+## Undo and redo a placed group or row
+
+Placing a template or row is one session history step. Undo removes all its
+placements; Redo restores the same authored IDs and transforms. Before Redo,
+the editor rechecks the linked models, textures and bindings for the saved
+placements. If one model is unavailable, no member is restored, the selection
+and history stay unchanged, and Redo can be retried after restoring the asset.
+Removing a placement by Undo remains possible even if its model was lost.
+External scene changes still block history, and only explicit Save writes the
+scene. Reopening uses the last saved scene and starts a fresh history.
+
 ## Review and set a project texture quality
 
     python -B editor.py texture-quality PROJECT low --dry-run

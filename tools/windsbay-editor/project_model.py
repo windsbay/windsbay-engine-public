@@ -244,6 +244,13 @@ class _LightingHistoryEdit:
     after: bytes
 
 
+@dataclass(frozen=True)
+class _GroupPlacementHistoryEdit:
+    before: tuple
+    after: tuple
+    placed: tuple
+
+
 def read_scene_placements(root):
     scene, saved_data = read_json(root / SCENE)
     check_version(scene, "sceneSchemaVersion")
@@ -706,6 +713,32 @@ class Project:
         self.objects = objects
         self.redo_stack.clear()
 
+    def change_group_placement(self, objects, placed):
+        # A stock group or row owns one logical history entry. Keep the
+        # placed snapshots rather than re-reading a template that may change.
+        self.history.append(_GroupPlacementHistoryEdit(tuple(self.objects), tuple(objects), tuple(placed)))
+        self.objects = objects
+        self.redo_stack.clear()
+
+    def require_group_placement_redo(self, entry):
+        from scene_bindings import descriptors
+
+        # Validate dependencies of the placements being reintroduced. An
+        # Undo that removes these placements must still work when one is lost.
+        models = dict.fromkeys(item.model for item in entry.placed)
+        for item in entry.placed:
+            try:
+                _, frames, *_ = descriptors(self.root, item)
+            except (OSError, ValueError) as error:
+                raise ProjectError(f"Cannot redo group placement {item.id}: {error}") from error
+            models.update(dict.fromkeys(frames))
+        for model in models:
+            try:
+                self.validate_model_payload(model)
+            except (OSError, ValueError) as error:
+                raise ProjectError(f"Cannot redo group placement with model {model}: {error}") from error
+        build_bindings(self.root, entry.after)
+
     def record_lighting_edit(self, before, after):
         # The lighting authoring command calls this only after a real write.
         # Keeping an exact byte pair retains deliberately formatted sidecars.
@@ -739,6 +772,19 @@ class Project:
             # Do not consume the history entry on a stale/failed disk write.
             restore_lighting_edit(self, expected, target)
             destination.append(entry)
+        elif isinstance(entry, _GroupPlacementHistoryEdit):
+            with locked_project(self.root):
+                self.require_history_scene_revision()
+                expected, target = (entry.before, entry.after) if redo else (entry.after, entry.before)
+                if tuple(self.objects) != expected:
+                    raise ProjectError("Group placement history no longer matches the current scene.")
+                if redo:
+                    self.require_group_placement_redo(entry)
+                    self.require_history_scene_revision()
+                destination.append(entry)
+                self.objects = list(target)
+                source.pop()
+            return True
         else:
             # Placement steps stay in memory until explicit Save. Refuse a
             # stale checkpoint before changing either the snapshot or cursor.
