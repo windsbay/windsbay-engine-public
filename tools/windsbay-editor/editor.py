@@ -316,6 +316,13 @@ def main(argv=None):
             audio.add_argument("--wav", required=True)
             audio.add_argument("--gain", type=float, default=0.5)
             audio.add_argument("--replace-existing", action="store_true")
+    mix = sub.add_parser("mix-scene-audio", help="Review and save a gain balance for existing scene PCM cues")
+    mix.add_argument("project", type=Path)
+    mix.add_argument("--edge", action="append", nargs=3, default=[], metavar=("TRIGGER","PHASE","GAIN"))
+    mix.add_argument("--clip", action="append", nargs=3, default=[], metavar=("OBJECT","EVENT","GAIN"))
+    decision = mix.add_mutually_exclusive_group(required=True)
+    decision.add_argument("--dry-run", action="store_true")
+    decision.add_argument("--apply-plan", dest="expected_plan_sha256", metavar="SHA256")
     for clip_audio_command in ("configure-clip-audio", "remove-clip-audio"):
         clip_audio = sub.add_parser(clip_audio_command, help="Manage one-shot PCM WAV on a named baked clip event")
         clip_audio.add_argument("project", type=Path)
@@ -774,6 +781,10 @@ def main(argv=None):
                 from scene_camera import read_start_camera
                 project.require_editable()
                 result = {"authored":read_start_camera(project.root)}
+            elif command == "mix-scene-audio":
+                from scene_audio_mix import mix_scene_audio
+                result = mix_scene_audio(project,options.edge,options.clip,dry_run=options.dry_run,
+                                         expected_plan=options.expected_plan_sha256)
             elif command in {"configure-scene-audio", "remove-scene-audio", "list-scene-audio"}:
                 from scene_audio import configure_audio, read_scene_audio
                 from scene_triggers import read_scene_triggers

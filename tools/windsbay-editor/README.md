@@ -542,6 +542,21 @@ script API, so also remove the project script calls when removing its final
 condition. Stock static paired exports still exclude the action/trigger sidecars.
 Signal Supply projects a verified existing quest state into the flag.
 
+### Rebalance existing PCM cues in one reviewed edit
+
+    python -B -X utf8 editor.py mix-scene-audio PROJECT --edge hatch enter 0.2 --clip wheel tooth 0.4 --dry-run
+    python -B -X utf8 editor.py mix-scene-audio PROJECT --edge hatch enter 0.2 --clip wheel tooth 0.4 --apply-plan REVIEWED_SHA256
+
+Repeat either option with the exact existing cue identity. Gain is positive
+at the existing runtime precision, at most 1; it is not a master volume.
+The reviewed plan pins scene and stock bound assets, lists old/new values and
+writes only the existing v1 audio descriptor. It never replaces a WAV, adds
+or removes cues, affects another cue using the same recording, or saves half a
+batch. Unknown or repeated identities, invalid current bindings and stale
+reviews are refused. To reverse, review a new mix with the old gains from the
+plan. Changes take effect next launch. No normalization, spatial audio,
+streaming, live audition or system volume control is implied.
+
 ### Apply a variant to an exact existing stock group placement
 
     python -B -X utf8 editor.py apply-group-variant PROJECT OLD_TEMPLATE NEW_TEMPLATE --prefix MODULE --position 1 0 0 --yaw 30 --dry-run
