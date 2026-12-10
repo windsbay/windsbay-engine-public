@@ -542,6 +542,25 @@ script API, so also remove the project script calls when removing its final
 condition. Stock static paired exports still exclude the action/trigger sidecars.
 Signal Supply projects a verified existing quest state into the flag.
 
+### Inspect saved BSP providers before using a stock scene
+
+    python -B -X utf8 editor.py inspect-scene-bsp PROJECT --require gate
+
+Read-only inspection reports each saved placement's base GM as
+verified-planar-leaf, no-bsp, unsupported, missing or corrupt.
+The supported root-leaf profile is the one used by the stock gate, floor and
+ramp references. The command checks declared section lengths, plane,
+packed face and vertex indices, and nondegenerate triangles; it does not
+bake collision. Unsupported includes complex native BSPs outside that profile,
+not a failure by itself. A missing or corrupt model fails the command; an
+explicit --require OBJECT also fails if that placement's model has no verified
+leaf or the placement has a clip. Repeat --require for multiple placement IDs.
+
+This inspects saved base models, not generated LOD proxies, animated frames,
+collision layers, current transforms or runtime entity identity. It is not a
+general GM validator or evidence that the game currently collides with that
+placement. Existing check-scene, launch and export contracts are unchanged.
+
 ### Use one diffuse material across a stock static near/far LOD
 
 Create and bind a native v1 Low/High diffuse material on a saved, unit-scale

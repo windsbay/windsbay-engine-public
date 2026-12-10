@@ -418,6 +418,10 @@ def main(argv=None):
                              help="include one separate static project's reviewed GM/DDS closure")
     check = sub.add_parser("check-scene", help="Проверить ресурсы без экспорта")
     check.add_argument("project", type=Path)
+    bsp = sub.add_parser("inspect-scene-bsp", help="Inspect saved GM BSP providers without launching")
+    bsp.add_argument("project", type=Path)
+    bsp.add_argument("--require", action="append", default=[], metavar="OBJECT",
+                     help="Require a verified planar BSP leaf on this saved static placement (repeatable)")
     uses = sub.add_parser("uses-resource", help="показать объекты, использующие ресурс сцены")
     uses.add_argument("project", type=Path)
     uses.add_argument("resource", help="путь от resource/...")
@@ -509,6 +513,9 @@ def main(argv=None):
             elif command == "compare-scene-resources":
                 from scene_resource_compare import compare_scene_resources
                 result = compare_scene_resources(project, Project(options.target))
+            elif command == "inspect-scene-bsp":
+                from scene_bsp import inspect_scene_bsp
+                result = inspect_scene_bsp(project, options.require)
             elif command == "uses-resource":
                 from resource_index import ResourceIndex
                 from resource_usage import asset_usage
