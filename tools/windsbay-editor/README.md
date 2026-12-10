@@ -416,6 +416,24 @@ first-party reference-scene-pair can be built with alternate layouts and
 these bindings without changing either layout or extension.
 
 
+### Revise an existing native diffuse material
+
+    python -B -X utf8 editor.py update-material PROJECT ID --fx resource/techniques/example.fx --technique MyTechnique --low resource/textures/low.dds --high resource/textures/high.dds --dry-run
+
+Review the previous/proposed definitions, affected saved object IDs and the
+returned plan SHA-256. To apply, run the same command with
+`--expected-plan-sha256 <PLAN_SHA256>` instead of `--dry-run`. A changed
+project root, saved scene, original material, texture profile or input asset
+invalidates a prior plan. Both Low/High DDS must pass the native validation
+even if only one quality is active.
+
+This command replaces only an existing valid v1 diffuse descriptor. It
+does not create materials, change material IDs or assignments, write
+geometry/DDS/FX, add slots, or convert older or non-diffuse descriptors.
+The same ID can be reused elsewhere in the project; the report lists its
+direct uses in the saved scene. This is a material edit, not a live runtime
+shader reload.
+
 ### Compare assets used by two saved scenes
 
     python -B -X utf8 editor.py compare-scene-resources "C:/authoring/Dock" "C:/authoring/Workshop"

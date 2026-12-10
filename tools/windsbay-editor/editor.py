@@ -222,6 +222,14 @@ def main(argv=None):
     material.add_argument("--technique", required=True)
     material.add_argument("--low", required=True)
     material.add_argument("--high", required=True)
+    revise_material = sub.add_parser("update-material", help="Review and update an existing native v1 diffuse material")
+    revise_material.add_argument("project", type=Path)
+    revise_material.add_argument("id")
+    for option in ("fx", "technique", "low", "high"):
+        revise_material.add_argument("--"+option, required=True)
+    decision = revise_material.add_mutually_exclusive_group(required=True)
+    decision.add_argument("--dry-run", action="store_true", help="Review the exact plan without changing files")
+    decision.add_argument("--expected-plan-sha256", help="Apply only the exact previously reviewed plan")
     quality = sub.add_parser("texture-quality", help="выбрать разрешение текстур в сборке и предпросмотре")
     quality.add_argument("project", type=Path)
     quality.add_argument("mode", choices=("low", "high"))
@@ -574,6 +582,10 @@ def main(argv=None):
             elif command == "create-material":
                 from material_profiles import create_material
                 result = create_material(project, options.id, options.fx, options.technique, options.low, options.high)
+            elif command == "update-material":
+                from material_revision import update_material
+                result = update_material(project, options.id, options.fx, options.technique, options.low, options.high,
+                                         dry_run=options.dry_run, expected_plan=options.expected_plan_sha256)
             elif command == "texture-quality":
                 result = set_texture_quality(project, options.mode)
             elif command == "configure-npc":
