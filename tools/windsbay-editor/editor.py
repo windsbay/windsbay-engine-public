@@ -361,6 +361,8 @@ def main(argv=None):
     saved = sub.add_parser("preview", help="запустить сохранённую сцену с новым профилем")
     saved.add_argument("project", type=Path)
     saved.add_argument("directory", type=Path)
+    saved.add_argument("--alternate-scene", type=Path,
+                       help="review one compatible static scene-v1 snapshot alongside the saved primary scene")
     saved.add_argument("--diagnostic", action="store_true")
     saved.add_argument("--wait", action="store_true")
     saved.add_argument("--adapter", choices=("hardware", "warp"), default="hardware",
@@ -730,7 +732,8 @@ def main(argv=None):
             elif command in {"launch", "preview"}:
                 if command == "preview":
                     process, result = launch_saved_preview(project, options.release, options.launcher,
-                                                           options.directory, options.diagnostic, adapter=options.adapter)
+                                                           options.directory, options.diagnostic, adapter=options.adapter,
+                                                           alternate_scene=options.alternate_scene)
                 else:
                     process, result = launch(project, options.release, options.launcher,
                                              options.instance, options.diagnostic, adapter=options.adapter)

@@ -7,6 +7,12 @@ Windows authoring run from this directory (the normal native tools and a qualifi
     python -B -X utf8 make_pair.py "C:/path/to/NewPair"
     python -B -X utf8 ../editor.py build "C:/path/to/NewPair/Project" "C:/path/to/Pair.zip" --alternate-scene "C:/path/to/NewPair/Alternate.scene.json"
 
+To review the two saved layouts together before building, point preview at an existing outside directory:
+
+    python -B -X utf8 ../editor.py preview "C:/path/to/NewPair/Project" "C:/path/to/Previews" --alternate-scene "C:/path/to/NewPair/Alternate.scene.json"
+
+Preview uses its usual disposable profile and reports the SHA-256 of the staged alternate bytes. It uses the same scene/model validation and native switch as the ZIP. A missing or invalid destination prevents the preview from starting; fix the snapshot or its resource reference and repeat the same command. Source scene and snapshot stay unchanged. Omitting the option keeps preview single-scene. Persistent pair checkpoint tests still require a guarded ZIP and restored launcher; normal direct launch is unchanged.
+
 Use the existing ZIP restore and Start WindsBay Project.ps1 instructions. In the normal game entry of the small reference project, E uses the ordinary interaction event to toggle between the two layouts. From an existing extension:
 
     Event("WindsBayEditorRequestSceneSwitch", "sl", "alternate", WBEditorCurrentSceneEpoch());

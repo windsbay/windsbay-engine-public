@@ -178,7 +178,7 @@ def launch(project, release, launcher, instance, diagnostic=False, *, adapter="h
     return _launch(project, release, launcher, instance, diagnostic, adapter=adapter)
 
 
-def _launch(project, release, launcher, instance, diagnostic, *, adapter, saved_preview=False):
+def _launch(project, release, launcher, instance, diagnostic, *, adapter, saved_preview=False, pair=None):
     if adapter not in ("hardware", "warp") or not diagnostic and adapter != "hardware":
         raise ProjectError("WARP доступен только в явно запрошенной диагностике D3D11.")
     if os.name != "nt":
@@ -201,12 +201,9 @@ def _launch(project, release, launcher, instance, diagnostic, *, adapter, saved_
     if not shell:
         raise ProjectError("PowerShell 7.4+ не найден")
     preview_parent = None
-    if saved_preview:
-        require_plain(instance, directory=True)
-        preview_parent = Path(tempfile.mkdtemp(prefix=f"{project.id}-preview-", dir=instance))
-        instance = preview_parent / "runtime"
-    require_plain(instance.parent, directory=True)
-    with tempfile.TemporaryDirectory(prefix="windsbay-preview-", dir=instance.parent) as temp:
+    stage_parent = instance if saved_preview else instance.parent
+    require_plain(stage_parent, directory=True)
+    with tempfile.TemporaryDirectory(prefix="windsbay-preview-", dir=stage_parent) as temp:
         stage = Path(temp) / "project"
         project.materialize(stage)
         # Recheck the detached descriptor, not just the editable source if it
@@ -220,6 +217,19 @@ def _launch(project, release, launcher, instance, diagnostic, *, adapter, saved_
         if not mask50 and scene_uses_mask50(Project(stage)):
             require_native_runtime(origin, mask50=True)
             mask50 = True
+        alternate_sha = None
+        if pair is not None:
+            # Preview exactly the snapshot validated before staging, not a
+            # second read from a file the author could now be updating.
+            from scene_pair import materialize_pair
+            staged = Project(stage)
+            if staged.scene_data() != project.scene_data() or scene_uses_pair_checkpoint(staged):
+                raise ProjectError("The staged pair no longer matches the reviewed static scene.")
+            alternate_sha = materialize_pair(stage, pair)
+        if saved_preview:
+            # No preview profile is allocated if either scene failed validation.
+            preview_parent = Path(tempfile.mkdtemp(prefix=f"{project.id}-preview-", dir=stage_parent))
+            instance = preview_parent / "runtime"
         command = [
             shell, "-NoLogo", "-NoProfile", "-File", str(HERE / "prepare_launch.ps1"),
             "-Launcher", str(launcher), "-Release", str(release),
@@ -254,10 +264,12 @@ def _launch(project, release, launcher, instance, diagnostic, *, adapter, saved_
                                creationflags=flags)
     if preview_parent is not None:
         details["PreviewDirectory"] = str(preview_parent)
+    if alternate_sha is not None:
+        details["AlternateSceneSHA256"] = alternate_sha
     return process, details
 
 
-def launch_saved_preview(project, release, launcher, parent, diagnostic=False, *, adapter="hardware"):
+def launch_saved_preview(project, release, launcher, parent, diagnostic=False, *, adapter="hardware", alternate_scene=None):
     if not diagnostic and adapter != "hardware":
         raise ProjectError("WARP доступен только в явно запрошенной диагностике D3D11.")
     if project.dirty:
@@ -265,8 +277,14 @@ def launch_saved_preview(project, release, launcher, parent, diagnostic=False, *
     saved = Project(project.root)
     if saved.saved_data != project.saved_data:
         raise ProjectError("Файл сцены изменился вне редактора. Открой проект заново.")
+    pair = None
+    if alternate_scene is not None:
+        if scene_uses_pair_checkpoint(saved):
+            raise ProjectError("Native pair checkpoints require a paired export and ordinary restored launcher.")
+        from scene_pair import read_alternate
+        pair = read_alternate(saved, alternate_scene)
     process, details = _launch(saved, release, launcher, parent, diagnostic,
-                               adapter=adapter, saved_preview=True)
+                               adapter=adapter, saved_preview=True, pair=pair)
     details["SavedSceneSHA256"] = (hashlib.sha256(saved.saved_data).hexdigest()
                                    if saved.saved_data is not None else None)
     return process, details

@@ -107,7 +107,8 @@ def materialize_pair(stage, items):
     _preflight_alternate(staged, items)
     snapshot = stage / _SNAPSHOT
     snapshot.parent.mkdir()
-    snapshot.write_bytes(json_bytes({"sceneSchemaVersion": 1, "objects": [item.as_data() for item in items]}))
+    alternate_bytes = json_bytes({"sceneSchemaVersion": 1, "objects": [item.as_data() for item in items]})
+    snapshot.write_bytes(alternate_bytes)
     required = staged.required | {_SNAPSHOT.as_posix()}
     # A checkpoint made against another authored layout or different collision/
     # render asset bytes may not restore even when its project ID still matches.
@@ -134,3 +135,4 @@ def materialize_pair(stage, items):
         _build_list("Primary", staged.objects), _build_list("Alternate", items),
     )))
     (stage / "program/editor_objects.c").write_text(generated, encoding="ascii", newline="\n")
+    return hashlib.sha256(alternate_bytes).hexdigest()
