@@ -310,6 +310,16 @@ def main(argv=None):
         if animation_command in ("configure-clip-transition", "configure-clip-sequence"):
             anim.add_argument("alternate")
             anim.add_argument("--replace-existing", action="store_true")
+    frame_event = sub.add_parser("configure-clip-event", help="Author an existing baked clip frame marker")
+    frame_event.add_argument("project", type=Path)
+    frame_event.add_argument("clip")
+    frame_event.add_argument("event")
+    marker_action = frame_event.add_mutually_exclusive_group(required=True)
+    marker_action.add_argument("--add", type=int, metavar="FRAME")
+    marker_action.add_argument("--move", type=int, nargs=2, metavar=("FROM", "TO"))
+    marker_action.add_argument("--remove", type=int, metavar="FRAME")
+    frame_event.add_argument("--dry-run", action="store_true")
+
     lighting = sub.add_parser("configure-lighting", help="Author native D3D11 environment lighting")
     lighting.add_argument("project", type=Path)
     lighting.add_argument("profile", choices=PROFILES)
@@ -759,6 +769,16 @@ def main(argv=None):
             elif command == "show-input":
                 from scene_input import show_input
                 result = show_input(project)
+            elif command == "configure-clip-event":
+                from clip_event_authoring import configure_clip_event
+                if options.add is not None:
+                    operation, frame, destination = "add", options.add, None
+                elif options.move is not None:
+                    operation, (frame, destination) = "move", options.move
+                else:
+                    operation, frame, destination = "remove", options.remove, None
+                result = configure_clip_event(project, options.clip, options.event, operation, frame, destination,
+                                              dry_run=options.dry_run)
             elif command == "configure-lighting":
                 from scene_lighting import configure_lighting
                 result = configure_lighting(project, options.profile, sunShadows=options.sun_shadows,

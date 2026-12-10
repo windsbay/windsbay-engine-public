@@ -814,3 +814,20 @@ requirements or redistribution permissions. It does not enable checkpoints
 for separate-source pairs, extra scripts from B, dynamic streaming, or
 arbitrary resource namespaces. Existing --alternate-scene behavior remains
 unchanged, including its previously supported paired checkpoint path.
+
+### Author a marker on an existing baked clip
+
+    python -B editor.py configure-clip-event PROJECT CLIP EVENT --add 1
+    python -B editor.py configure-clip-event PROJECT CLIP EVENT --move 1 2 --dry-run
+    python -B editor.py configure-clip-event PROJECT CLIP EVENT --move 1 2
+    python -B editor.py configure-clip-event PROJECT CLIP EVENT --remove 2
+
+Indices are zero-based in the existing clip. A marker is the exact frame and
+event ID, so the same ID on another frame is not silently selected or erased.
+Use the ordinary configure-clip-audio command to bind a PCM WAV by object and
+event ID. Changing a marker preserves the saved audio mapping; deleting the
+last reachable producer for an existing cue is rejected, so detach that cue
+explicitly first. Reported owners show default and alternate clip uses.
+Only the v1 clip descriptor is written; dry-run validates without persisting.
+This covers saved stock editor projects, not custom extension script consumers,
+animation import, blend graphs or a different clip format.

@@ -205,7 +205,7 @@ def clip_references(name, clip):
     return frames, fps, clip_events(clip, len(frames)), clip_npc(clip), clip_rig(clip)
 
 
-def descriptors(root, item):
+def descriptors(root, item, *, clip_document=None):
     from project_model import ProjectError, read_json, require_plain
 
     required = set()
@@ -221,7 +221,7 @@ def descriptors(root, item):
         required.update((relative, source))
     if item.clip:
         relative = binding_path("clip", item.clip)
-        clip, _ = read_json(root / relative)
+        clip = clip_document if clip_document is not None else read_json(root / relative)[0]
         frames, fps, events, npc, rig = clip_references(item.clip, clip)
         for model in frames:
             path = f"resource/models/{model}.gm"
