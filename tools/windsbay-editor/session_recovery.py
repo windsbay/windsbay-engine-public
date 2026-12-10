@@ -132,7 +132,7 @@ class SessionRecovery:
         candidate.objects = list(draft.objects)  # inspect already preflighted the source
         with tempfile.TemporaryDirectory(prefix=".wb-recovery-", dir=dest.parent) as folder:
             stage = Path(folder) / "project"
-            _write_detached(candidate, stage)
+            pins, authored_inputs = _write_detached(candidate, stage)
             reopened = Project(stage)
             if reopened.scene_data() != candidate.scene_data():
                 raise ProjectError("Recovery scene readback differs from its snapshot.")
@@ -148,14 +148,50 @@ class SessionRecovery:
                 raise ProjectError("The source scene or recovery snapshot changed while preparing the fork.")
             # On Windows rename into an occupied destination fails rather than
             # replacing it, including when another tool creates it after our check.
+            _require_detached_inputs(candidate.root, pins, authored_inputs)
             stage.rename(dest)
         return {**draft.report(), "path": str(dest), "sourceUnchanged": True}
+
+
+def _runtime_authoring_bytes(root):
+    # These are saved runtime inputs, independent of the layout-only draft.
+    # An absent input, just like different bytes, is part of the reviewed state.
+    from project_export import _plain_path
+    from project_model import existing
+    from scene_input import INPUT_PATH
+    from scene_lod import LOD_PATH
+
+    result = {}
+    for relative in (INPUT_PATH, LOD_PATH):
+        path = root / relative
+        if not existing(path):
+            result[relative] = None
+        else:
+            if _plain_path(path).st_size > 1024 * 1024:
+                raise ProjectError(f"Recovery runtime descriptor exceeds 1 MiB: {relative}.")
+            with path.open("rb") as stream:
+                raw = stream.read(1024 * 1024 + 1)
+            if len(raw) > 1024 * 1024:
+                raise ProjectError(f"Recovery runtime descriptor changed: {relative}.")
+            result[relative] = raw
+    return result
+
+
+def _require_detached_inputs(root, pins, authored_inputs):
+    from project_export import _hash_file, _plain_path
+
+    if _runtime_authoring_bytes(root) != authored_inputs:
+        raise ProjectError("Saved input or LOD settings changed while preparing the recovery fork.")
+    for relative, expected in pins.items():
+        path = root / relative
+        if _plain_path(path).st_size != expected[1] or _hash_file(path) != expected:
+            raise ProjectError(f"Recovery source changed while preparing the fork: {relative}.")
 
 
 def _write_detached(project, stage):
     """Write only the stock native editor scaffold and active authored closure."""
     from shutil import copyfile
-    from project_export import _plain_path
+    from project_export import _hash_file, _plain_path
     from project_model import MANIFEST, existing, validate_resource
     from resource_index import gm_info
     from scene_actions import ACTION_PATH
@@ -164,6 +200,7 @@ def _write_detached(project, stage):
     from scene_camera import CAMERA_PATH
     from scene_clip_transitions import TRANSITION_PATH
     from scene_lighting import LIGHTING_PATH
+    from scene_lod import read_lod, model_path
     from scene_triggers import OBSERVER_PATH, TRIGGER_PATH, read_scene_triggers
     from npc_scene_actions import NPC_ACTION_PATH
 
@@ -186,13 +223,18 @@ def _write_detached(project, stage):
             raise ProjectError(f"Detached recovery cannot copy a custom native scaffold: program/{name}")
         scaffolds[name] = data
 
+    authored_inputs = _runtime_authoring_bytes(project.root)
     _, bindings, _ = build_bindings(project.root, project.objects)
     triggered = read_scene_triggers(project.root)
     paths = project.required | bindings | audio_dependencies(read_scene_audio(project.root, triggered, project.objects))
     paths.update(f"resource/models/{item.model}.gm" for item in project.objects)
     sidecars = {ACTION_PATH,AUDIO_PATH,CAMERA_PATH,TRANSITION_PATH,LIGHTING_PATH,
-                OBSERVER_PATH,TRIGGER_PATH,NPC_ACTION_PATH}
+                OBSERVER_PATH,TRIGGER_PATH,NPC_ACTION_PATH, *authored_inputs}
     paths.update(path for path in sidecars if existing(project.root / path))
+    if lod := read_lod(project.root, project.objects):
+        paths.add(model_path(lod[0]["farModel"]))
+    if _runtime_authoring_bytes(project.root) != authored_inputs:
+        raise ProjectError("Saved input or LOD settings changed during recovery review.")
     for rel in sorted(paths):
         if rel.startswith("resource/models/") and rel.endswith(".gm"):
             model = project.root / rel
@@ -215,6 +257,12 @@ def _write_detached(project, stage):
                              or any(rel.endswith(ext) for ext in kinds.get(folder, ()))):
             raise ProjectError(f"Detached recovery cannot copy an unrecognized resource: {rel}")
         _plain_path(project.root / rel)
+    if read_json(project.root / MANIFEST)[0] != project.manifest:
+        raise ProjectError("Saved project manifest changed while preparing the recovery fork.")
+    copies = (MANIFEST, "engine.ini", *sorted(paths))
+    pins = {name: _hash_file(project.root / name) for name in copies}
+    pins.update({f"program/{name}": (hashlib.sha256(data).hexdigest(), len(data))
+                 for name, data in scaffolds.items()})
     # Keep the original project identity and engine config byte for byte.
     # Do not copy editor profiles, top-level files, scripts, or unused assets.
     program = stage / "program"
@@ -224,10 +272,13 @@ def _write_detached(project, stage):
         (program / name).write_bytes(data)
     (program / "editor_objects.c").write_bytes(b"int SpawnEditorObjects() { return 1; }\n")
     (program / "editor_extension.c").write_bytes(b"void WindsBayExtensionReady() {}\n")
-    for name in (MANIFEST, "engine.ini", *sorted(paths)):
+    for name in copies:
         source = project.root / name
         _plain_path(source)
         target = stage / name
         target.parent.mkdir(parents=True, exist_ok=True)
         copyfile(source,target)
+        if _hash_file(target) != pins[name]:
+            raise ProjectError(f"Recovery source changed while copying: {name}.")
     (stage / SCENE).write_bytes(json_bytes(project.scene_data()))
+    return pins, authored_inputs

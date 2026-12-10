@@ -784,3 +784,13 @@ scene-switch route. B contributes no scripts, settings, material or clip
 bindings, scene events or profile. This is limited to one independent static
 schema-1 project, not streaming, import/merge, package or checkpoint support.
 `--alternate-scene` keeps its existing shared-root behavior.
+
+### Preserve native settings when recovering a saved-layout draft
+
+A detached recovery fork keeps saved project-local input mappings and the
+existing static LOD binding, including its far GM and referenced textures.
+These authored runtime settings are separate from the layout-only recovery
+snapshot. The fork uses their current saved bytes when reviewed, refuses
+changes during copying and never writes to the original project. Missing or
+invalid required assets still reject recovery. Native scripts and general
+gameplay saves are not migrated.
