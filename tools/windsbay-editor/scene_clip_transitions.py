@@ -63,8 +63,8 @@ def resolve_transitions(root, objects, *, zones=None, rows=None, describe=None):
         if obj is None or not obj.clip:
             raise ProjectError(f"Transition object {row['object']} needs a bound default clip.")
         trigger = row.get("trigger", "")
-        if trigger and modes.get(trigger) != "edges":
-            raise ProjectError(f"Clip transition needs an existing enter/exit trigger: {trigger}.")
+        if trigger and modes.get(trigger) not in ("edges", "use-toggle"):
+            raise ProjectError(f"Clip transition needs an existing edges or use-toggle trigger: {trigger}.")
         if obj.clip.casefold()==row["alternate"].casefold():
             raise ProjectError(f"Alternate clip must differ from the default for {obj.id}.")
         alt = replace(obj,clip=row["alternate"])

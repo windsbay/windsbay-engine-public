@@ -792,6 +792,22 @@ preview/export requires a D3D11 runtime with this feature, including an
 explicit project INI setting. No older binary, runtime pin or deployment is
 qualified by the source feature.
 
+### Switch baked clips with an explicit interaction
+
+    python -B editor.py configure-trigger PROJECT switch-zone --cue switch --min 0 0 -1 --max 2 2 1 --use-toggle
+    python -B editor.py configure-clip-transition PROJECT OBJECT switch-zone ALTERNATE
+    python -B editor.py list-clip-transitions PROJECT
+
+With the stock scene controller, entering the use zone does not change the
+clip. Use Interact from inside to start the alternate at its first frame;
+use Interact again inside to restart the default at its first frame. Both
+clips loop in their active state. Leaving or using Interact outside does not
+toggle the clip; a scene reload resets it to the default. Existing trigger
+actions and audio still receive the same enter/exit events. This uses the
+same v1 transition descriptor and native scripts as position-driven edges.
+A one-shot zone is not a two-state switch. Older editors reject this binding
+during validation; no new native executable or blending is needed.
+
 ### Start the alternate clip on natural completion
 
     python -B editor.py configure-clip-sequence PROJECT OBJECT ALTERNATE
