@@ -1076,3 +1076,19 @@ The original scene and recovery snapshot stay unchanged. Only the detached
 runtime instance and fresh profile are retained. SavedSceneSHA256 in the
 output identifies the recovered scene; RecoveredDraft.baseSceneSHA256
 identifies its saved base. To retain a source copy, explicitly use --to.
+
+### Repair a missing WAV shared by scene cues
+
+    python -B editor.py relink-scene-audio PROJECT resource/sounds/old.wav resource/sounds/replacement.wav --dry-run
+    python -B editor.py relink-scene-audio PROJECT resource/sounds/old.wav resource/sounds/replacement.wav --apply-plan REVIEWED_SHA256
+
+For an already-authored stock scene that references the same missing WAV in
+at least two cues, review every affected owner, phase/event and unchanged
+gain before repairing the descriptor in one write. The replacement must
+already be a valid local PCM WAV. Apply checks the exact reviewed cue,
+scene, resource and producer inputs under the stock editor writer lock.
+If the original reappears, the replacement is invalid, or another
+referenced cue remains invalid, nothing is written. No WAV or object is
+modified or imported; this does not change running instances or the PCM
+runtime/export policy. Use check-scene and the normal guarded build to
+validate and run the repaired project.

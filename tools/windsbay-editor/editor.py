@@ -332,6 +332,13 @@ def main(argv=None):
     decision = mix.add_mutually_exclusive_group(required=True)
     decision.add_argument("--dry-run", action="store_true")
     decision.add_argument("--apply-plan", dest="expected_plan_sha256", metavar="SHA256")
+    relink_audio = sub.add_parser("relink-scene-audio", help="Restore a missing shared WAV across existing stock PCM cues")
+    relink_audio.add_argument("project", type=Path)
+    relink_audio.add_argument("missing")
+    relink_audio.add_argument("replacement")
+    choice = relink_audio.add_mutually_exclusive_group(required=True)
+    choice.add_argument("--dry-run", action="store_true")
+    choice.add_argument("--apply-plan", dest="expected_plan_sha256", metavar="SHA256")
     for clip_audio_command in ("configure-clip-audio", "remove-clip-audio"):
         clip_audio = sub.add_parser(clip_audio_command, help="Manage one-shot PCM WAV on a named baked clip event")
         clip_audio.add_argument("project", type=Path)
@@ -817,6 +824,10 @@ def main(argv=None):
                 from scene_camera import read_start_camera
                 project.require_editable()
                 result = {"authored":read_start_camera(project.root)}
+            elif command == "relink-scene-audio":
+                from scene_audio_relink import relink_scene_audio
+                result = relink_scene_audio(project, options.missing, options.replacement,
+                                            dry_run=options.dry_run, expected=options.expected_plan_sha256)
             elif command == "mix-scene-audio":
                 from scene_audio_mix import mix_scene_audio
                 result = mix_scene_audio(project,options.edge,options.clip,dry_run=options.dry_run,
