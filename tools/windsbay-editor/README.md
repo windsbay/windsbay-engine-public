@@ -1106,3 +1106,19 @@ counters. A mismatch or missing/ambiguous capture fails, retaining the
 two diagnostic profiles for inspection. The normal preview command and
 runtime/package policy are unchanged. No FPS, timing or release threshold
 is inferred from these two frames.
+
+### Fork a saved stock scene as a new authoring project
+
+    python -B editor.py fork-saved-scene SOURCE NEW_DIRECTORY --id new-project --dry-run
+    python -B editor.py fork-saved-scene SOURCE NEW_DIRECTORY --id new-project --apply-plan REVIEWED_SHA256
+
+This is an editable v1 static scene copy, not a runtime export, migration,
+merge or whole-directory backup. The exact saved scene is retained and
+only the new project's manifest identity changes. Stock program sources,
+declared stock foundation files, bound assets and their typed dependencies
+(for example both material DDS variants), existing stock scene settings and
+named selections remain editable. Unused resources, template libraries,
+profiles, builds and recovery data are not copied. The plan lists bound
+assets and hashes; a missing/stale dependency or occupied destination
+fails without publishing a partial project. Custom scripts, animated scenes
+and extra manifest dependencies outside the checked closure are refused.

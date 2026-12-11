@@ -292,6 +292,13 @@ def main(argv=None):
     rename_review = rename_place.add_mutually_exclusive_group(required=True)
     rename_review.add_argument("--dry-run", action="store_true")
     rename_review.add_argument("--apply-plan")
+    scene_fork = sub.add_parser("fork-saved-scene", help="Copy the reviewed authoring closure of one saved stock static scene")
+    scene_fork.add_argument("project", type=Path)
+    scene_fork.add_argument("destination", type=Path)
+    scene_fork.add_argument("--id", required=True, dest="new_project_id")
+    copy_mode = scene_fork.add_mutually_exclusive_group(required=True)
+    copy_mode.add_argument("--dry-run", action="store_true")
+    copy_mode.add_argument("--apply-plan", dest="expected_plan_sha256", metavar="SHA256")
     fork = sub.add_parser("fork-without-placement", help="Create a reviewed editable copy without one saved placement")
     fork.add_argument("project", type=Path)
     fork.add_argument("object")
@@ -925,6 +932,10 @@ def main(argv=None):
                 from placement_rename import fork_renamed_placement
                 result = fork_renamed_placement(project, options.old, options.new, options.destination,
                                                 dry_run=options.dry_run, expected_plan=options.apply_plan)
+            elif command == "fork-saved-scene":
+                from saved_scene_fork import fork_saved_scene
+                result = fork_saved_scene(project, options.destination, options.new_project_id,
+                                          dry_run=options.dry_run, expected=options.expected_plan_sha256)
             elif command == "fork-without-placement":
                 from placement_fork import fork_placement
                 result = fork_placement(project, options.object, options.destination, dry_run=options.dry_run,
