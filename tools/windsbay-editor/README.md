@@ -1062,3 +1062,17 @@ explicitly first. Reported owners show default and alternate clip uses.
 Only the v1 clip descriptor is written; dry-run validates without persisting.
 This covers saved stock editor projects, not custom extension script consumers,
 animation import, blend graphs or a different clip format.
+
+### Check a recovered draft before saving
+
+    python -B editor.py recover-scene PROJECT --inspect
+    python -B editor.py recover-scene PROJECT --preview NEW_DIRECTORY --sha256 SNAPSHOT_SHA256
+
+This Windows-only hidden diagnostic checks the same stock project and
+pinned draft as recover-scene --to, then runs ordinary D3D11 hardware
+Preview from a temporary source fork. Use a new destination outside the
+source, editor profile and runtime; even existing empty paths are refused.
+The original scene and recovery snapshot stay unchanged. Only the detached
+runtime instance and fresh profile are retained. SavedSceneSHA256 in the
+output identifies the recovered scene; RecoveredDraft.baseSceneSHA256
+identifies its saved base. To retain a source copy, explicitly use --to.

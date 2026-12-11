@@ -110,6 +110,39 @@ class SessionRecovery:
         draft = self.inspect(project)
         return (list(draft.objects), draft.selection) if draft is not None else None
 
+    def preview(self, project, destination, expected_sha256, release, launcher):
+        """Run a pinned stock draft through saved Preview without retaining a source fork."""
+        from project_export import _plain_path
+        from project_model import Project
+        from services import launch_saved_preview
+
+        destination = Path(destination).absolute()
+        _plain_path(destination.parent, directory=True)
+        target = destination.resolve()
+        for boundary in (project.root, self.root, Path(release), Path(launcher)):
+            boundary = boundary.resolve()
+            if target.is_relative_to(boundary) or boundary.is_relative_to(target):
+                raise ProjectError("Choose a recovery preview folder outside source, profile and runtime inputs.")
+        if os.path.lexists(destination):
+            raise ProjectError("Recovery preview requires a new folder; it never reuses a profile.")
+
+        with tempfile.TemporaryDirectory(prefix=".wb-recovery-preview-", dir=destination.parent) as folder:
+            detached = Path(folder) / "project"
+            reviewed = self.fork(project, detached, expected_sha256)
+            destination.mkdir()  # Never reuse even a concurrently created empty destination.
+            try:
+                process, details = launch_saved_preview(Project(detached), release, launcher,
+                                                        destination, diagnostic=True)
+            except (OSError, ValueError):
+                try:
+                    destination.rmdir()
+                except OSError:
+                    pass
+                raise
+        details["RecoveredDraft"] = {key: val for key, val in reviewed.items() if key not in ("path", "savedSceneSHA256")}
+        details["RecoveredDraft"]["baseSceneSHA256"] = reviewed["savedSceneSHA256"]
+        return process, details
+
     def fork(self, project, destination, expected_sha256):
         from project_export import _plain_path
         from project_model import Project, existing

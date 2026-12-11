@@ -490,6 +490,7 @@ def main(argv=None):
     recovery_mode = recovery.add_mutually_exclusive_group(required=True)
     recovery_mode.add_argument("--inspect", action="store_true")
     recovery_mode.add_argument("--to", type=Path, help="New recovery project folder on Windows")
+    recovery_mode.add_argument("--preview", type=Path, help="Run a pinned draft in a new hidden native diagnostic instance")
     recovery.add_argument("--sha256", help="Pin the exact recovery snapshot reported by --inspect")
     verify_bundle = sub.add_parser("verify-export", help="проверить ZIP экспорта без распаковки и запуска")
     verify_bundle.add_argument("archive", type=Path)
@@ -664,9 +665,22 @@ def main(argv=None):
                 recovery = SessionRecovery()
                 if options.inspect:
                     if options.sha256:
-                        raise ProjectError("Use --sha256 with --to, not --inspect.")
+                        raise ProjectError("Use --sha256 with --to or --preview, not --inspect.")
                     draft = recovery.inspect(project)
                     result = draft.report() if draft is not None else {"recoverable": False}
+                elif options.preview is not None:
+                    process, result = recovery.preview(project, options.preview, options.sha256,
+                                                       options.release, options.launcher)
+                    result["pid"] = process.pid
+                    try:
+                        result["exitCode"] = process.wait(timeout=45)
+                    except subprocess.TimeoutExpired:
+                        process.terminate()
+                        process.wait(timeout=5)
+                        raise ProjectError("Recovered preview timed out.")
+                    if result["exitCode"]:
+                        raise ProjectError("Recovered preview failed; see the new instance diagnostics.")
+                    result["renderer"] = require_native_frame(result["ProfileDirectory"], "hardware")
                 else:
                     result = recovery.fork(project, options.to, options.sha256)
             elif command == "export-group-kit":
