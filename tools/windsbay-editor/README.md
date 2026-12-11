@@ -1144,3 +1144,15 @@ include is reported with its inclusion chain before publication or
 restoration. Unreferenced scripts and include text in comments are not
 treated as dependencies. This check does not execute or compile scripts,
 resolve external libraries or paths, or change legacy unguarded archives.
+
+### Undo, redo and save a stock batch model rebind
+
+In the stock editor model, a rebind of multiple existing placements is one
+session-history entry. Undo and Redo validate the GM and its linked resources
+in the direction being restored. If a dependency or the scene revision is
+missing/stale, the placement set and history cursor do not change.
+An explicit Save rechecks model changes on existing placements against the
+last saved revision, so a dependency lost after a valid history step cannot
+silently be written into those changed bindings. Restore the dependency
+or reload a changed scene before repeating. Reopening begins a fresh
+history as before; this is not a persistent journal or a new GUI command.

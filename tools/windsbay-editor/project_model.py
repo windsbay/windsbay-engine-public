@@ -251,6 +251,13 @@ class _GroupPlacementHistoryEdit:
     placed: tuple
 
 
+@dataclass(frozen=True)
+class _ModelRebindHistoryEdit:
+    before: tuple
+    after: tuple
+    ids: tuple
+
+
 def read_scene_placements(root):
     scene, saved_data = read_json(root / SCENE)
     check_version(scene, "sceneSchemaVersion")
@@ -633,9 +640,30 @@ class Project:
                     raise ProjectError(f"Object {item.id} keeps clip {item.clip}; its first frame requires {frames[0]}.")
         candidate=[changed.get(item.id,item) for item in self.objects]
         build_bindings(self.root,candidate)
-        # No undo entry or scene write until every selected destination passes.
-        self.change(candidate)
+        # A batch rebind is one reversible edit, with a known resource-bearing
+        # target in either direction. Other placement steps retain their form.
+        self.history.append(_ModelRebindHistoryEdit(tuple(self.objects),tuple(candidate),names))
+        self.objects = candidate
+        self.redo_stack.clear()
         return tuple(changed.values())
+
+    def require_model_rebind_target(self, target, ids, operation):
+        from scene_bindings import descriptors
+        by_id = {item.id:item for item in target}
+        validated = set()
+        for name in ids:
+            item = by_id[name]
+            try:
+                if item.model not in validated:
+                    self.validate_model_payload(item.model)
+                    validated.add(item.model)
+                if item.clip:
+                    _,frames,*_ = descriptors(self.root,item)
+                    if frames and frames[0] != item.model:
+                        raise ProjectError(f"Clip {item.clip} requires first frame {frames[0]}.")
+            except (OSError, ValueError) as error:
+                raise ProjectError(f"Cannot {operation} model rebind for {name}: {error}") from error
+        build_bindings(self.root,target)
 
     def replace_object(self, before, item):
         if item != before:
@@ -772,6 +800,18 @@ class Project:
             # Do not consume the history entry on a stale/failed disk write.
             restore_lighting_edit(self, expected, target)
             destination.append(entry)
+        elif isinstance(entry, _ModelRebindHistoryEdit):
+            with locked_project(self.root):
+                self.require_history_scene_revision()
+                expected,target = (entry.before,entry.after) if redo else (entry.after,entry.before)
+                if tuple(self.objects) != expected:
+                    raise ProjectError("Model rebind history no longer matches the current scene.")
+                self.require_model_rebind_target(target,entry.ids,"redo" if redo else "undo")
+                self.require_history_scene_revision()
+                destination.append(entry)
+                self.objects = list(target)
+                source.pop()
+            return True
         elif isinstance(entry, _GroupPlacementHistoryEdit):
             with locked_project(self.root):
                 self.require_history_scene_revision()
@@ -827,6 +867,14 @@ class Project:
             require_plain(path)
             if path.read_bytes() != self.saved_data:
                 raise ProjectError("Файл сцены изменился вне редактора. Открой проект заново.")
+            # A dependency can disappear after a successful Undo/Redo. Guard
+            # only existing placements whose model changes at this save.
+            saved_models = {item.id:item.model for item in self.saved_objects}
+            rebound = [item.id for item in self.objects
+                       if item.id in saved_models and saved_models[item.id] != item.model]
+            if rebound:
+                self.require_model_rebind_target(self.objects,rebound,"save")
+                self.require_history_scene_revision()
             content = json_bytes(self.scene_data())
             replace_bytes(path, content)
             self.saved_data = content
