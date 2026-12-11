@@ -834,6 +834,21 @@ skeletal crossfade or a general transition graph. No newer executable is
 needed: the unchanged native script VM executes the materialized script.
 Older editors reject the optional descriptor row, not silently loop it.
 
+## Transfer stock input to another saved project
+
+    python -B editor.py import-input DESTINATION DONOR/resource/environment/windsbay.input.json --dry-run
+    python -B editor.py import-input DESTINATION DONOR/resource/environment/windsbay.input.json --apply-plan REVIEWED_SHA256
+
+The snapshot is the existing strict v1/v2 stock input file, not a new
+profile or format. The report identifies the effective before/after keys
+and the exact destination revision. If the destination already has a
+different saved input file, review again with --replace-existing and
+include that same explicit option with --apply-plan. A modified snapshot,
+scene, controller or destination assignment invalidates the plan. Only
+the destination input descriptor is written; old projects, authored
+scenes, resource files and OS key bindings are not changed. The stock
+preview/export pipeline applies the setting on its next launch.
+
 ## Guard a deferred single-scene lifecycle request
 
 An extension can store the current "wbSceneEpoch" when scheduling work and

@@ -381,6 +381,13 @@ def main(argv=None):
     controls.add_argument("--right", metavar="A-Z")
     controls.add_argument("--back", metavar="A-Z")
     controls.add_argument("--reset", action="store_true", help="restore stock E interaction and WASD movement")
+    import_controls = sub.add_parser("import-input", help="Review and transfer an existing stock input snapshot")
+    import_controls.add_argument("project", type=Path)
+    import_controls.add_argument("snapshot", type=Path)
+    import_controls.add_argument("--replace-existing", action="store_true")
+    import_decision = import_controls.add_mutually_exclusive_group(required=True)
+    import_decision.add_argument("--dry-run", action="store_true")
+    import_decision.add_argument("--apply-plan")
     show_controls = sub.add_parser("show-input", help="Read project-local stock input bindings")
     show_controls.add_argument("project", type=Path)
     show = sub.add_parser("show-lighting", help="Read the authored D3D11 environment settings")
@@ -832,6 +839,10 @@ def main(argv=None):
                 from scene_input import configure_input
                 result = configure_input(project, interact=options.interact, forward=options.forward,
                                          left=options.left, right=options.right, back=options.back, reset=options.reset)
+            elif command == "import-input":
+                from input_transfer import transfer_input
+                result = transfer_input(project, options.snapshot, dry_run=options.dry_run,
+                                        expected_plan=options.apply_plan, replace_existing=options.replace_existing)
             elif command == "show-input":
                 from scene_input import show_input
                 result = show_input(project)
