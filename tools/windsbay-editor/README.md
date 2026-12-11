@@ -1122,3 +1122,14 @@ profiles, builds and recovery data are not copied. The plan lists bound
 assets and hashes; a missing/stale dependency or occupied destination
 fails without publishing a partial project. Custom scripts, animated scenes
 and extra manifest dependencies outside the checked closure are refused.
+
+### First rendered pose of authored clip transitions
+
+Stock baked clips with an authored alternate keep pose zero visible in the
+renderer tick where the state is entered. This applies to the first
+default pose after scene load, the trigger-driven switch and return, and
+the alternate entered on natural completion. Frame-zero events still
+fire when the state begins; time from before the switch is not charged
+against that pose. A normal clip with no transition keeps its prior
+timing. This is not a renderer FPS guarantee or a rule about how many
+images are shown for later poses.

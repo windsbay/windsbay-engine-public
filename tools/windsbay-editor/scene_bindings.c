@@ -356,11 +356,13 @@ void WBEditorTickClips()
     int end;
     float dt;
     float rate;
+    float advance;
     string asset;
     dt = GetDeltaTime() * 0.001;
     if (dt > 0.05) dt = 0.05;
     for (clip = 0; clip < wbEditorClipCount; clip++)
     {
+        advance = dt;
         start = wbEditorClipStart[clip];
         end = start + wbEditorClipLength[clip];
         rate = wbEditorClipRate[clip];
@@ -389,8 +391,12 @@ void WBEditorTickClips()
         {
             wbEditorClipBirth[clip] = 1;
             WBEditorEmitClipEvents(clip, start, 0);
+            // This pose was selected during this tick. Its first visible frame
+            // must not consume time from before selection, including on reload.
+            // Keep the original cadence for ordinary clips without a transition.
+            if (wbEditorAltLength[clip] > 0) advance = 0.0;
         }
-        wbEditorClipCarry[clip] = wbEditorClipCarry[clip] + dt;
+        wbEditorClipCarry[clip] = wbEditorClipCarry[clip] + advance;
         while (wbEditorClipCarry[clip] >= rate)
         {
             wbEditorClipCarry[clip] = wbEditorClipCarry[clip] - rate;
