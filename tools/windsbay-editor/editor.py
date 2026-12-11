@@ -499,6 +499,10 @@ def main(argv=None):
     recovery_mode.add_argument("--to", type=Path, help="New recovery project folder on Windows")
     recovery_mode.add_argument("--preview", type=Path, help="Run a pinned draft in a new hidden native diagnostic instance")
     recovery.add_argument("--sha256", help="Pin the exact recovery snapshot reported by --inspect")
+    repeat = sub.add_parser("repeat-preview", help="Compare two exact captures and D3D11 draw/upload counters")
+    repeat.add_argument("project", type=Path)
+    repeat.add_argument("directory", type=Path, help="New output directory with two isolated diagnostics")
+    repeat.add_argument("--adapter", choices=("hardware", "warp"), required=True)
     verify_bundle = sub.add_parser("verify-export", help="проверить ZIP экспорта без распаковки и запуска")
     verify_bundle.add_argument("archive", type=Path)
     verify_bundle.add_argument("--sha256", help="ожидаемый SHA-256 архива из независимого источника")
@@ -938,6 +942,10 @@ def main(argv=None):
             elif command == "install-extension":
                 project.install_extension(options.source)
                 result = project.extension
+            elif command == "repeat-preview":
+                from preview_evidence import repeat_preview
+                result = repeat_preview(project, options.release, options.launcher, options.directory,
+                                        adapter=options.adapter)
             elif command in {"launch", "preview"}:
                 if command == "preview":
                     process, result = launch_saved_preview(project, options.release, options.launcher,

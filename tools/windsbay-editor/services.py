@@ -179,7 +179,7 @@ def launch(project, release, launcher, instance, diagnostic=False, *, adapter="h
 
 
 def _launch(project, release, launcher, instance, diagnostic, *, adapter, saved_preview=False, pair=None,
-            alternate_project_plan=None, catalog=None, bsp_preview=None):
+            alternate_project_plan=None, catalog=None, bsp_preview=None, capture_evidence=False):
     if adapter not in ("hardware", "warp") or not diagnostic and adapter != "hardware":
         raise ProjectError("WARP доступен только в явно запрошенной диагностике D3D11.")
     if os.name != "nt":
@@ -267,7 +267,12 @@ def _launch(project, release, launcher, instance, diagnostic, *, adapter, saved_
     # The launcher may copy the binary. Verify the actual target before starting.
     if executable.resolve() != origin.resolve():
         require_native_runtime(executable, authored_sun=authored_sun, authored_point=authored_point, mask50=mask50)
-    configure_native_backend(scene / "engine.ini", adapter)
+    ini = scene / "engine.ini"
+    configure_native_backend(ini, adapter)
+    if capture_evidence:
+        content = ini.read_text(encoding="utf-8")
+        content = re.sub(r"(?mi)^[ \t]*diagnostic_script_capture[ \t]*=[^\r\n]*(?:\r?\n|$)", "", content)
+        ini.write_text("diagnostic_script_capture = 1\n" + content, encoding="utf-8")
     temp_dir = str(scene / "temp")
     environment = {**os.environ, "WINDSBAY_PROFILE_DIR": details["ProfileDirectory"],
                    "TEMP": temp_dir, "TMP": temp_dir}
@@ -292,7 +297,8 @@ def _launch(project, release, launcher, instance, diagnostic, *, adapter, saved_
 
 
 def launch_saved_preview(project, release, launcher, parent, diagnostic=False, *, adapter="hardware",
-                         alternate_scene=None, alternate_project=None, catalog_scenes=None, require_bsp=()):
+                         alternate_scene=None, alternate_project=None, catalog_scenes=None, require_bsp=(),
+                         capture_evidence=False):
     if not diagnostic and adapter != "hardware":
         raise ProjectError("WARP доступен только в явно запрошенной диагностике D3D11.")
     if project.dirty:
@@ -330,7 +336,7 @@ def launch_saved_preview(project, release, launcher, parent, diagnostic=False, *
             pair = read_alternate(saved, alternate_scene)
     process, details = _launch(saved, release, launcher, parent, diagnostic,
                                adapter=adapter, saved_preview=True, pair=pair, alternate_project_plan=plan,
-                               catalog=catalog, bsp_preview=bsp_preview)
+                               catalog=catalog, bsp_preview=bsp_preview, capture_evidence=capture_evidence)
     details["SavedSceneSHA256"] = (hashlib.sha256(saved.saved_data).hexdigest()
                                    if saved.saved_data is not None else None)
     return process, details

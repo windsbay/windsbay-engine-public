@@ -1092,3 +1092,17 @@ referenced cue remains invalid, nothing is written. No WAV or object is
 modified or imported; this does not change running instances or the PCM
 runtime/export policy. Use check-scene and the normal guarded build to
 validate and run the repaired project.
+
+### Repeat a stock native capture
+
+    python -B editor.py repeat-preview PROJECT NEW_DIRECTORY --adapter hardware
+
+Runs two unchanged, saved stock scene previews in new isolated profiles.
+Use one explicit hardware or WARP adapter per comparison; do not combine
+their results. This requires one real packed RGB P6 per run and distinct
+first-draw and capture counter records. The receipt includes exact input
+and pixel hashes, dimensions, renderer, draw counts and transient upload
+counters. A mismatch or missing/ambiguous capture fails, retaining the
+two diagnostic profiles for inspection. The normal preview command and
+runtime/package policy are unchanged. No FPS, timing or release threshold
+is inferred from these two frames.
