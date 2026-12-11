@@ -1,5 +1,6 @@
 """Install an original ordered Interact route through the stock v1 extension API."""
 import argparse
+from hashlib import sha256
 import itertools
 from pathlib import Path
 import re
@@ -8,8 +9,13 @@ import tempfile
 
 EDITOR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(EDITOR))
-from project_model import Project, ProjectError, exact_fields, json_bytes, read_json
-from scene_triggers import validate_use_context
+from project_model import (EXTENSION, MANIFEST, SCENE, Project, ProjectError, exact_fields, existing,
+                           json_bytes, locked_project, read_extension, read_json, replace_bytes, require_plain)
+from scene_bindings import descriptors
+from scene_input import INPUT_PATH
+from scene_preflight import require_preflight, scene_preflight
+from scene_triggers import (TRIGGER_PATH, _require_stock_trigger_scaffold, read_scene_triggers,
+                            validate_use_context)
 
 _LABEL = re.compile(r"[A-Za-z0-9][A-Za-z0-9 ,.!?()+:/_-]*")
 _EXTENSION = dict(extensionApiVersion=1, id="ordered-objectives", script="ordered_objectives.c")
@@ -166,13 +172,86 @@ def install(target, source):
     return dict(extension=project.extension, steps=len(steps))
 
 
+def _revision(target, previous, source):
+    project = Project(target)
+    project.require_editable()
+    root = project.root
+    extension, extension_bytes = read_extension(root)
+    if extension != _EXTENSION or extension_bytes != json_bytes(_EXTENSION):
+        raise ProjectError("Only the exact installed stock ordered-objectives extension can be revised.")
+    script = root / "program" / _EXTENSION["script"]
+    previous_doc, previous_bytes = read_json(previous)
+    source_doc, source_bytes = read_json(source)
+    before_title, before_steps = parse(previous_doc)
+    after_title, after_steps = parse(source_doc)
+    before = generate(before_title, before_steps).encode("ascii")
+    after = generate(after_title, after_steps).encode("ascii")
+    if script.read_bytes() != before:
+        raise ProjectError("Installed objective script differs from the supplied previous recipe; no file changed.")
+    _require_stock_trigger_scaffold(root, purpose="Ordered objectives")
+    if any(zone["mode"] == "use-toggle" for zone in read_scene_triggers(root)):
+        raise ProjectError("Ordered objectives cannot share Interact with use-toggle zones.")
+    if any(item.clip and descriptors(root,item)[4] is not None for item in project.objects):
+        raise ProjectError("Ordered objectives cannot share Interact with a stock NPC patrol.")
+    require_preflight(scene_preflight(project), operation="Ordered objectives revision")
+    context = {}
+    for name in (MANIFEST, SCENE, EXTENSION, INPUT_PATH, TRIGGER_PATH, "program/editor_scene.c",
+                 "program/editor_world.c", "program/editor_environment.c"):
+        path = root / name
+        if existing(path):
+            require_plain(path)
+            context[name] = sha256(path.read_bytes()).hexdigest()
+        else:
+            context[name] = None
+    def summary(title, steps):
+        return {"title":title,"steps":[{"label":name,"minXZ":lo,"maxXZ":hi} for name,lo,hi in steps]}
+    plan = {"project":str(root),"script":script.relative_to(root).as_posix(),"before":summary(before_title,before_steps),
+            "after":summary(after_title,after_steps),"beforeSHA256":sha256(before).hexdigest(),
+            "afterSHA256":sha256(after).hexdigest(),"previousRecipeSHA256":sha256(previous_bytes).hexdigest(),
+            "updatedRecipeSHA256":sha256(source_bytes).hexdigest(),"stockContextSHA256":context,
+            "changed":before != after}
+    return plan, script, after
+
+
+def revise(target, previous, source, *, expected=None):
+    if expected is not None and not re.fullmatch(r"[0-9a-fA-F]{64}", expected):
+        raise ProjectError("Supply the SHA-256 from the reviewed objective revision plan.")
+    # Review is genuinely read-only. Apply takes the editor writer lock and
+    # recomputes every fact rather than trusting any submitted plan fields.
+    def reviewed():
+        plan, path, after = _revision(target, previous, source)
+        plan["planSHA256"] = sha256(json_bytes(plan)).hexdigest()
+        return plan, path, after
+    if expected is None:
+        plan, _, _ = reviewed()
+        return {**plan,"applied":False}
+    with locked_project(Project(target).root):
+        plan,path,after = reviewed()
+        if plan["planSHA256"] != expected.lower():
+            raise ProjectError("Objective revision inputs changed; review again.")
+        if plan["changed"]:
+            require_plain(path)
+            if sha256(path.read_bytes()).hexdigest() != plan["beforeSHA256"]:
+                raise ProjectError("Installed objective script changed; review again.")
+            replace_bytes(path,after)
+        return {**plan,"applied":plan["changed"]}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("project", type=Path)
     parser.add_argument("source", type=Path)
+    parser.add_argument("--previous", type=Path, help="Original recipe for the installed stock extension")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--dry-run", action="store_true")
+    mode.add_argument("--apply-plan", metavar="SHA256")
     args = parser.parse_args()
+    if (args.previous is not None) != (args.dry_run or args.apply_plan is not None):
+        parser.error("Reviewed revisions require --previous plus --dry-run or --apply-plan SHA256.")
     try:
-        print(json_bytes(install(args.project, args.source)).decode("utf8"), end="")
+        result = (revise(args.project,args.previous,args.source,expected=args.apply_plan)
+                  if args.previous is not None else install(args.project,args.source))
+        print(json_bytes(result).decode("utf8"), end="")
     except (OSError, ProjectError) as err:
         parser.exit(2, f"{err}\n")
 

@@ -20,8 +20,17 @@ A held key is not a second request. Once complete, further use does not advance.
 This is an isolated stock editor workflow, not an arbitrary custom-script merge.
 The recipe won't overwrite another extension, a leftover target script or a
 currently held stock editor lock. Install only after finishing scene edits/closing
-other authoring tools, before adding any competing Interact owner. Re-author on a
-clean fork to revise installed objectives; keep the author JSON. Rectangles use
+other authoring tools, before adding any competing Interact owner. Keep the author JSON. To revise the same installed stock route:
+
+    python -B reference-objectives/author.py PROJECT NEW.json --previous OLD.json --dry-run
+    python -B reference-objectives/author.py PROJECT NEW.json --previous OLD.json --apply-plan REVIEWED_SHA256
+
+The old recipe must reproduce the installed generated script exactly; a hand
+edit, unrelated extension or changed reviewed inputs are refused. Only
+`program/ordered_objectives.c` can change, atomically, under the editor
+writer lock. A no-op does not rewrite it. Changes take effect at the next
+launch; there is no hot reload or persisted quest progress. Run the same
+authoring preflight, guarded packaging and runtime checks for the updated route. Rectangles use
 absolute ground X/Z at 0.001 precision; they neither follow transformed geometry
 nor model physics. Keep station positions and rectangles in sync when editing.
 Text is deliberately bounded plain ASCII. Scope is the ordinary Windows D3D11

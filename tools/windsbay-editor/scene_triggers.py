@@ -50,6 +50,10 @@ def _validate_use_overlap(zones):
 def require_stock_trigger_context(root, *, purpose="Use-toggle zones"):
     if existing(root / EXTENSION):
         raise ProjectError(f"{purpose} require stock Interact ownership without a custom extension.")
+    _require_stock_trigger_scaffold(root, purpose=purpose)
+
+
+def _require_stock_trigger_scaffold(root, *, purpose):
     from scene_camera import _AUTHORED_VIEW, _DEFAULT_GLOBALS, _DEFAULT_VIEW, _MARKED_GLOBALS
     from scene_input import read_input, runtime_input_script
     if read_json(root / MANIFEST)[0].get("entry") != "editor_scene.c":
