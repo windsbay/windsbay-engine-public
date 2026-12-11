@@ -132,7 +132,19 @@ def _verify_payload(archive, *, for_restore=False):
         raise ValueError("SHA256SUMS.txt differs from the verified manifest")
     project = _metadata(archive, infos, _PROJECT_MANIFEST)
     # Share the exporter checks for entry scripts and declared portable dependencies.
-    _validate_project(project, {name: Path(name) for name in payload})
+    manifest = _validate_project(project, {name: Path(name) for name in payload})
+    if guarded:
+        from program_closure import read_local_includes
+
+        def read_script(name, limit):
+            if infos[name].file_size > limit:
+                raise ValueError(f"Script exceeds guarded include read budget: {name}")
+            with archive.open(infos[name]) as source:
+                return source.read(limit + 1)
+
+        frozen = read_local_includes(manifest, payload, read_script)
+        if any(hashlib.sha256(raw).hexdigest() != payload[name]["sha256"] for name,raw in frozen.items()):
+            raise ValueError("Script include inputs changed during verification")
     result = {"project": json.loads(project.decode("utf-8-sig"))["id"], "files": len(payload),
               "payloadBytes": size}
     if for_restore:

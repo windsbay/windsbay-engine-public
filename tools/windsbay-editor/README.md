@@ -1133,3 +1133,14 @@ fire when the state begins; time from before the switch is not charged
 against that pose. A normal clip with no transition keeps its prior
 timing. This is not a renderer FPS guarantee or a rule about how many
 images are shown for later poses.
+
+### Guarded package script dependencies
+
+Guarded build, verify-export and restore-export check ordinary quoted
+project-local .c includes reachable from both manifest entry points.
+Includes are resolved from project/program, as in the Windows runtime,
+not from the including file's subdirectory. A missing reachable local
+include is reported with its inclusion chain before publication or
+restoration. Unreferenced scripts and include text in comments are not
+treated as dependencies. This check does not execute or compile scripts,
+resolve external libraries or paths, or change legacy unguarded archives.

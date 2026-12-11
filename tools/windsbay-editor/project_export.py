@@ -85,7 +85,7 @@ def _unique_json_fields(pairs):
     return fields
 
 
-def _validate_project(manifest_bytes: bytes, entries: dict) -> None:
+def _validate_project(manifest_bytes: bytes, entries: dict) -> dict:
     try:
         manifest = json.loads(manifest_bytes.decode("utf-8-sig"), object_pairs_hook=_unique_json_fields)
     except (UnicodeError, json.JSONDecodeError) as error:
@@ -119,6 +119,7 @@ def _validate_project(manifest_bytes: bytes, entries: dict) -> None:
             if f"project/{relative}".casefold() in names:
                 continue
         raise ValueError(f"Missing or invalid required resource: {resource}")
+    return manifest
 
 
 def _hash_file(path: Path, output=None) -> tuple[str, int]:
@@ -260,8 +261,21 @@ def export_project(project: Path, release: Path, launcher: Path, destination: Pa
         raise ValueError("Project paths collide on a case-insensitive filesystem")
     manifest_name = "project/windsbay.project.json"
     manifest_bytes = entries[manifest_name].read_bytes()
-    _validate_project(manifest_bytes, entries)
+    manifest = _validate_project(manifest_bytes, entries)
     entries[manifest_name] = manifest_bytes
+    if guarded:
+        from program_closure import read_local_includes
+
+        def read_script(name, limit):
+            path = entries[name]
+            if _plain_path(path).st_size > limit:
+                raise ValueError(f"Script exceeds guarded include read budget: {name}")
+            with path.open("rb") as source:
+                return source.read(limit + 1)
+
+        # Freeze the exact script bytes validated here, not a second read from
+        # a staged path that may have been edited while the archive is built.
+        entries.update(read_local_includes(manifest, entries, read_script))
 
     payload = {}
     for name, source in sorted(entries.items()):
