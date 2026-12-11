@@ -13,7 +13,11 @@ footprint. The controller does not guess support from render bounds.
 
 The reusable \`program/ground_support.c\` does five bounded native vertical
 BSP segment probes and reports actual support. The candidate must have all
-five hits, an allowed height spread, and known live scene actors. Controller
+five hits at both the intermediate midpoint and destination, an allowed
+height spread, and known live scene actors. The midpoint uses the same
+existing height envelope to reject an unsupported seam that the endpoints
+alone could straddle. It does not make this a continuous sweep or promise
+detection of holes between the sampled points. Controller
 limits: horizontal segments up to 0.25 units; rise up to 0.24; supported drop
 up to 0.36. Current standing support and vertical landing samples are reacquired; while falling, movement
 is held horizontally. An unsupported move (including a true gap) is refused,

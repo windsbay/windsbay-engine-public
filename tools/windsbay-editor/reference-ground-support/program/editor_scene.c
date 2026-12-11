@@ -70,6 +70,12 @@ int WBFloorRequest(int generation, float dx, float dz)
     }
     nx = floorX + dx;
     nz = floorZ + dz;
+    // Endpoint samples can both be supported across a short open seam.
+    // Check one intermediate footprint with the same envelope. This is
+    // still a bounded sample, not a continuous body or support sweep.
+    if (WBFloorFootprint(1, floorX + 0.5 * dx, floorZ + 0.5 * dz, floorY) != 1) return 0;
+    rise = wbFloorHigh - floorY;
+    if (rise > 0.24 || rise < -0.36 || wbFloorHigh - wbFloorLow > 0.36) return 0;
     if (WBFloorFootprint(1, nx, nz, floorY) != 1) return 0;
     rise = wbFloorHigh - floorY;
     if (rise > 0.24 || rise < -0.36 || wbFloorHigh - wbFloorLow > 0.36) return 0;
